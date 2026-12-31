@@ -65,3 +65,13 @@ def init_db():
 def get_db():
     with SessionLocal() as session:
         yield session
+
+
+class FindingDecision(Base):
+    __tablename__ = "finding_decisions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    review_id: Mapped[str] = mapped_column(ForeignKey("reviews.id"), index=True)
+    rule_id: Mapped[str] = mapped_column(String(50))
+    decision: Mapped[str] = mapped_column(String(30))
+    note: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

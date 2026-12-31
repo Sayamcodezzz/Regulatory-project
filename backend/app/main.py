@@ -7,7 +7,9 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from .db import Guideline, Review, get_db, init_db
+from pydantic import BaseModel, Field
+from .layout import compare_layout, REFERENCE_HASH
+from .db import FindingDecision, Guideline, Review, get_db, init_db
 from .rag import ingest
 from .reviewer import review_document
 from .letter_template import evaluate_template
@@ -62,6 +64,8 @@ def guidelines(document_type:DocumentType|None=None,db:Session=Depends(get_db)):
 async def create_guideline(document_type:DocumentType=Form(...),jurisdiction:str=Form(...),title:str=Form(...),version:str=Form(...),authority:str=Form(...),file:UploadFile=File(...),db:Session=Depends(get_db)):
     if any(not v.strip() for v in (jurisdiction,title,version,authority)): raise HTTPException(422,"Guideline metadata missing")
     raw,pages=await upload_pdf(file)
+    if document_type == "ADMINISTRATIVE_DOCUMENT" or hashlib.sha256(raw).hexdigest() == REFERENCE_HASH:
+        raise HTTPException(422, "The cover letter is a nonbinding layout reference only.")
     try: g=ingest(db,title=title.strip(),authority=authority.strip(),jurisdiction=jurisdiction.strip().upper(),document_type=document_type,version=version.strip(),raw=raw,pages=pages)
     except ValueError as e: raise HTTPException(409,str(e)) from e
     return {"id":g.id,"approved":False,"chunks":len(g.chunks),"message":"Indexed but inactive until qualified expert approval."}
@@ -82,6 +86,11 @@ async def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLO
         try:
             if document_type == "ADMINISTRATIVE_DOCUMENT":
                 result=evaluate_template(pages,subtype=letter_subtype)
+                layout = compare_layout(raw)
+                if layout:
+                    result["findings"].append(layout)
+                else:
+                    result["warning"] += " First-page text geometry unavailable."
             else:
                 result=review_document(db,document_type,jurisdiction.strip().upper(),pages,label_format=label_format,selected_section=selected_section.strip())
         except Exception: raise HTTPException(503,"Review engine unavailable. No compliance conclusion produced.") from None
@@ -93,4 +102,33 @@ async def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLO
 def get_review(review_id:str,db:Session=Depends(get_db)):
     r=db.get(Review,review_id)
     if not r: raise HTTPException(404,"Review not found")
-    return {"id":r.id,"document_type":r.document_type,"filename":r.filename,"page_count":r.page_count,"review_status":r.status,"guideline_ids":r.guideline_ids,"findings":r.findings,"warning":"Preliminary assessment requires human verification."}
+    decisions = db.scalars(select(FindingDecision).where(
+        FindingDecision.review_id == review_id).order_by(FindingDecision.id))
+    history = {}
+    for row in decisions:
+        history.setdefault(row.rule_id, []).append(decision_data(row))
+    findings = [{**f, "history": history.get(f["rule_id"], [])} for f in r.findings]
+    return {"id":r.id,"document_type":r.document_type,"filename":r.filename,"page_count":r.page_count,"review_status":r.status,"guideline_ids":r.guideline_ids,"findings":findings,"guideline_status":"REFERENCE_TEMPLATE_ONLY" if r.document_type == "ADMINISTRATIVE_DOCUMENT" else ("SCOPED_APPROVED_SOURCES" if r.guideline_ids else "MISSING_OR_NOT_RETRIEVED"),"warning":"Preliminary assessment requires human verification."}
+
+
+class DecisionInput(BaseModel):
+    decision: Literal["FOLLOW_UP", "ACKNOWLEDGED", "DISMISSED"]
+    note: str = Field(min_length=1, max_length=2000)
+
+
+def decision_data(row):
+    return {"decision": row.decision, "note": row.note, "created_at": row.created_at}
+
+
+@app.post("/api/reviews/{review_id}/findings/{rule_id}/decisions", dependencies=[Depends(require_admin)])
+def record_decision(review_id: str, rule_id: str, data: DecisionInput, db: Session = Depends(get_db)):
+    review = db.get(Review, review_id)
+    if not review or not any(f["rule_id"] == rule_id for f in review.findings):
+        raise HTTPException(404, "Finding not found")
+    if not data.note.strip():
+        raise HTTPException(422, "Explain the decision")
+    row = FindingDecision(review_id=review_id, rule_id=rule_id,
+                          decision=data.decision, note=data.note.strip())
+    db.add(row)
+    db.commit()
+    return decision_data(row)

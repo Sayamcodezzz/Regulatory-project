@@ -4,6 +4,7 @@ import os
 
 from .rag import chunk_pages, retrieve_guidelines, rank_document_evidence
 from .rules import CSR_RULES
+from .grounding import applicable, check_text, patterns_for, matches
 
 CSR_QUERIES = [
     {"id": rule.code, "name": rule.label,
@@ -94,22 +95,26 @@ def review_document(session, document_type: str, jurisdiction: str, pages: list[
     findings = []
     guideline_ids = set()
     for item in questions:
-        hits = retrieve_guidelines(session, document_type, jurisdiction, item["query"])
+        patterns = patterns_for(item["id"], selected_section)
+        candidates = retrieve_guidelines(session, document_type, jurisdiction, item["query"],
+                                         limit=20, review_scope=True)
+        hits = [h for h in candidates if applicable(h, item["id"], patterns, label_format)][:2]
         guideline_ids.update(g["guideline_id"] for g in hits)
         if not hits:
             findings.append({
                 "rule_id": item["id"], "section": item["name"], "status": "NOT_VERIFIABLE",
-                "guideline_evidence": [], "document_evidence": [],
+                "validation": "NO_SOURCE_MATCH", "guideline_evidence": [], "document_evidence": [],
                 "message": "No relevant approved regulatory guideline passage was retrieved.",
                 "human_review_required": True,
             })
             continue
-        evidence = rank_document_evidence(item["query"], pieces)
+        validation, evidence, message = check_text(pages, patterns)
         assessment = None
-        message = ("Possible relevant document passage retrieved. A qualified reviewer must determine adequacy."
-                   if evidence else "No relevant document passage identified; a reviewer must assess the original document.")
         try:
-            assessment = optional_llm_assessment(item["query"], hits, evidence)
+            if validation == "TEXT_LOCATED":
+                relevant = [piece for piece in pieces if matches(piece["content"], patterns)]
+                evidence.extend(rank_document_evidence(item["query"], relevant, limit=1))
+                assessment = optional_llm_assessment(item["query"], hits, evidence)
         except Exception:
             message += " Optional AI interpretation was unavailable; evidence-only result retained."
 
@@ -117,12 +122,12 @@ def review_document(session, document_type: str, jurisdiction: str, pages: list[
             "rule_id": item["id"], "section": item["name"],
             "status": "NEEDS_HUMAN_REVIEW" if evidence else "NOT_VERIFIABLE",
             "guideline_evidence": hits[:2], "document_evidence": evidence[:2],
-            "message": message, "ai_assessment": assessment,
+            "validation": validation, "message": message, "ai_assessment": assessment,
             "human_review_required": True,
         })
     return {
         "status": "NEEDS_HUMAN_REVIEW" if guideline_ids else "NOT_VERIFIABLE",
         "guideline_ids": sorted(guideline_ids),
         "findings": findings,
-        "warning": "RAG evidence search only: no automatic conformance determination or regulatory approval.",
+        "warning": "Preliminary text checks with retrieved evidence, no automatic conformance determination or regulatory approval.",
     }

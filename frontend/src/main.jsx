@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
+import { Layout, Decision } from "./Findings";
 
 const types = [
   ["CSR_SYNOPSIS", "CSR Synopsis"],
@@ -80,7 +81,25 @@ function App() {
       loadGuidelines();
     } catch (e) { setAdminError(e.message); }
   }
-  function chooseType(next) { setType(next); if (next === "LABEL_SECTION") setJurisdiction("US"); }
+  function chooseType(next) {
+    setType(next);
+    setJurisdiction(next === "LABEL_SECTION" ? "US" : "GLOBAL");
+    setSourceAuthority(next === "LABEL_SECTION" ? "FDA" : "ICH");
+    setSourceTitle(next === "LABEL_SECTION" ? "" : "ICH E3");
+    setSourceVersion(next === "LABEL_SECTION" ? "" : "1995");
+  }
+
+  async function reopen(e) {
+    e.preventDefault();
+    const id = new FormData(e.currentTarget).get("id").trim();
+    setBusy(true); setError(""); setResult(null);
+    try {
+      const response = await fetch("/api/reviews/" + encodeURIComponent(id));
+      if (!response.ok) throw new Error("Could not retrieve review.");
+      setResult(await response.json());
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
   return <main>
     <header><span className="mark">✦</span><div><h1>RegulaCheck AI</h1><p>Evidence-grounded pharmaceutical document review</p></div></header>
     <section className="intro"><span className="eyebrow">EARLY RAG PROTOTYPE · HUMAN REVIEW REQUIRED</span><h2>Analyze regulatory documents against the right guideline.</h2><p>Three isolated document categories. Uploaded PDFs are never considered official requirements.</p></section>
@@ -111,17 +130,28 @@ function App() {
         <input id="pdf" type="file" accept=".pdf,application/pdf" onChange={e => setFile(e.target.files?.[0] || null)} required/>
         <button disabled={!file || busy}>{busy ? "Retrieving supporting passages…" : "Start preliminary RAG review"}</button>
       </form>
+      <details className="panel" open={!!result}>
+        <summary>Reviewer tools</summary>
+        <label>Administrator token to save decisions<input type="password" autoComplete="off" value={adminToken} onChange={e => setAdminToken(e.target.value)}/></label>
+        <form onSubmit={reopen}>
+          <label>Review ID<input name="id" required /></label>
+          <button disabled={busy}>Reopen review</button>
+        </form>
+        <p>Anyone with the review ID can read notes. Keep sensitive information out of this prototype.</p>
+      </details>
       {error && <section className="error" role="alert">{error}</section>}
       {result && <section className="panel results" aria-live="polite">
-        <h3>Review {result.id?.slice(0, 8)}</h3>
+        <h3>Review {result.id}</h3>
         <div className="meta">Pages: {result.page_count} · Review: {result.review_status} · Source status: {result.guideline_status}{result.review_method === "REFERENCE_TEMPLATE" ? " · Template comparison" : ""}</div>
         <p className="warning">{result.warning}</p>
-        {result.findings.map(f => <article className="finding" key={f.rule_id}>
+        {result.findings.map(f => <article className="finding" key={result.id + f.rule_id}>
           <div className="findingtop"><strong>{f.section}</strong><span className={f.status === "NEEDS_HUMAN_REVIEW" ? "present" : "missing"}>{f.status}</span></div>
-          <small>{f.rule_id}{f.reference_template ? " · Reference: " + f.reference_template.name + ", page " + f.reference_template.page : ""}</small><p>{f.message}</p>
+          <small>{f.rule_id} {f.validation}{f.reference_template ? " · Reference: " + f.reference_template.name + ", page " + f.reference_template.page : ""}</small><p>{f.message}</p>
+          {f.layout && <Layout layout={f.layout}/>}
           {f.ai_assessment && <p><strong>Optional AI interpretation:</strong> {f.ai_assessment.explanation}<br/><strong>Suggested reviewer action:</strong> {f.ai_assessment.recommendation}</p>}
           {f.document_evidence?.map((ev, i) => <blockquote key={i}><strong>Document — page {ev.page}</strong><br/>{ev.content}</blockquote>)}
           {f.guideline_evidence?.map((ev, i) => <blockquote key={i}><strong>{ev.title} v{ev.version} — page {ev.page}</strong><br/>{ev.content}</blockquote>)}
+          <Decision finding={f} id={result.id} token={adminToken}/>
         </article>)}
       </section>}
     </> : <section className="panel">
@@ -136,7 +166,8 @@ function App() {
         <label htmlFor="authority">Authority</label><input id="authority" value={sourceAuthority} onChange={e => setSourceAuthority(e.target.value)} required />
         <label htmlFor="guideline-region">Jurisdiction</label><input id="guideline-region" value={jurisdiction} onChange={e => setJurisdiction(e.target.value)} required />
         <label htmlFor="sourcePdf">Official guideline PDF</label><input id="sourcePdf" type="file" accept=".pdf,application/pdf" onChange={e => setSourceFile(e.target.files?.[0] || null)} required/>
-        <button disabled={!sourceFile}>Index guideline</button>
+        {type === "ADMINISTRATIVE_DOCUMENT" && <p>Cover letters use the built-in advisory layout only.</p>}
+        <button disabled={!sourceFile || type === "ADMINISTRATIVE_DOCUMENT"}>Index guideline</button>
       </form>
       {adminError && <p className="error" role="alert">{adminError}</p>}
       {adminMessage && <p className="success">{adminMessage}</p>}

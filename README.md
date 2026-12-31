@@ -28,6 +28,13 @@ This project is a **preliminary, human-reviewed regulatory evidence-search syste
 
 The embedding model is downloaded on first use; network connectivity and model storage are required. Set optional `GEMINI_API_KEY` only for authorized, nonconfidential data. External provider calls can transfer user text to the provider.
 
+## Reviewing findings
+Use authority ICH and title ICH E3 for CSR, or FDA for US labels. Only approved sources in the chosen jurisdiction are searched. A text match indicates a candidate field, never adequate scientific content. Check the paired excerpts, especially for missing values, scanned pages, and sections that span lines. Format exclusions rely on explicit conflicting CFR references and do not establish applicability.
+
+Cover letters use normalized first-page text rectangles from COVER WATER. The preview excludes blocks starting in the bottom 5% and ignores imagery and typography. No exemplar PDF is distributed.
+
+Save the full review ID to reopen the review. Use the administrator token to append a decision and reason without editing the evidence. Anyone with the ID can read the history. Decisions are advisory and do not identify individual reviewers.
+
 ## Not implemented yet
 Authentication, organization isolation, full migrations, scanned PDF OCR, robust table extraction, automated correct regulatory applicability determination, reviewed regulatory rule catalogue, validation against human-labeled benchmark datasets, background worker queue, audit approval workflows, ten-principle governance enforcement, and production security.
 

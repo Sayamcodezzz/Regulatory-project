@@ -81,9 +81,18 @@ def rank_document_evidence(query: str, pieces: list[dict], limit: int = 3) -> li
     return [{**item, "score": round(float(score), 4)} for score, item in scored[:limit] if score >= 0.20]
 
 def retrieve_guidelines(session: Session, document_type: str, jurisdiction: str,
-                        query: str, limit: int = 4) -> list[dict]:
+                        query: str, limit: int = 4, *, review_scope=False) -> list[dict]:
     """Strict document type, jurisdiction and approved-source filtering before vector search."""
     scope = (Guideline.document_type == document_type, Guideline.jurisdiction == jurisdiction, Guideline.approved.is_(True))
+    if review_scope:
+        from sqlalchemy import func
+        authority = func.upper(func.trim(Guideline.authority))
+        if document_type == "CSR_SYNOPSIS":
+            scope += (authority == "ICH", func.replace(func.upper(Guideline.title), " ", "").contains("E3"))
+        elif document_type == "LABEL_SECTION":
+            scope += (authority.in_(["FDA", "US FDA", "U.S. FDA"]),)
+        else:
+            return []
     # Avoid loading/downloading the embedding model when no applicable source exists.
     if session.scalar(select(Guideline.id).where(*scope).limit(1)) is None:
         return []
@@ -111,6 +120,6 @@ def retrieve_guidelines(session: Session, document_type: str, jurisdiction: str,
     scored.sort(key=lambda row: row[0], reverse=True)
     return [{
         "chunk_id": c.id, "guideline_id": g.id, "title": g.title,
-        "version": g.version, "page": c.page, "section": c.section,
+        "authority": g.authority, "source_sha256": g.source_sha256, "version": g.version, "page": c.page, "section": c.section,
         "content": c.content, "score": round(float(score), 4),
     } for score, c, g in scored[:limit] if score > 0.20]
