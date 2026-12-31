@@ -1,24 +1,16 @@
 """Section-aware PDF extraction, locally generated embeddings and scoped hybrid retrieval."""
 import hashlib
 import re
-from functools import lru_cache
+from .embeddings import encode
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .db import Guideline, GuidelineChunk
+from .layout import REFERENCE_HASH
 
-MODEL_ID = "BAAI/bge-small-en-v1.5"
+
 WORD_PATTERN = re.compile(r"[a-z0-9]{3,}", flags=re.I)
-
-@lru_cache(maxsize=1)
-def get_embedder():
-    # Lazy load: downloading model weights is a deployment decision, not an import side effect.
-    from sentence_transformers import SentenceTransformer
-    return SentenceTransformer(MODEL_ID)
-
-def encode(texts: list[str]) -> list[list[float]]:
-    return get_embedder().encode(texts, normalize_embeddings=True, show_progress_bar=False).tolist()
 
 def chunk_pages(pages: list[str], max_words: int = 210, overlap: int = 35) -> list[dict]:
     """Bounded, overlapping per-page chunks; page provenance always preserved."""
@@ -56,7 +48,7 @@ def ingest(session: Session, *, title: str, authority: str, jurisdiction: str,
     vectors = encode([item["content"] for item in pieces])
     guideline = Guideline(title=title, authority=authority, jurisdiction=jurisdiction,
                           document_type=document_type, version=version, source_sha256=source_hash)
-    guideline.chunks = [GuidelineChunk(**piece, embedding=vector) for piece, vector in zip(pieces, vectors)]
+    guideline.chunks = [GuidelineChunk(**piece, embedding=vector) for piece, vector in zip(pieces, vectors, strict=True)]
     session.add(guideline)
     session.commit()
     session.refresh(guideline)
@@ -86,9 +78,10 @@ def retrieve_guidelines(session: Session, document_type: str, jurisdiction: str,
     scope = (Guideline.document_type == document_type, Guideline.jurisdiction == jurisdiction, Guideline.approved.is_(True))
     if review_scope:
         from sqlalchemy import func
+        scope += (Guideline.source_sha256 != REFERENCE_HASH,)
         authority = func.upper(func.trim(Guideline.authority))
         if document_type == "CSR_SYNOPSIS":
-            scope += (authority == "ICH", func.replace(func.upper(Guideline.title), " ", "").contains("E3"))
+            scope += (authority == "ICH", Guideline.title.op("~*")(r"(^|[^a-z0-9]|ich)E[ -]*3([^0-9]|$)"))
         elif document_type == "LABEL_SECTION":
             scope += (authority.in_(["FDA", "US FDA", "U.S. FDA"]),)
         else:
@@ -105,7 +98,8 @@ def retrieve_guidelines(session: Session, document_type: str, jurisdiction: str,
         .order_by(distance)
         .limit(max(limit * 5, 12))
     ).all()
-    candidates = [(chunk, guideline, 1-float(dist)) for chunk, guideline, dist in rows]
+    candidates = [(chunk, guideline, 1-float(dist)) for chunk, guideline, dist in rows
+                  if dist is not None and 0 <= dist <= 2]
     scored = [
         (0.8 * sim + 0.2 * token_overlap(query, c.content), c, g)
         for c, g, sim in candidates

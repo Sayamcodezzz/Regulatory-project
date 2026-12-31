@@ -22,3 +22,14 @@ def test_real_bge_pgvector_review(db):
         assert finding["validation"] == "TEXT_LOCATED"
         assert finding["guideline_evidence"][0]["guideline_id"] == source.id
         assert finding["document_evidence"][0]["page"] == 1
+
+
+def test_bge_offline_cache_reload(monkeypatch):
+    from app.embeddings import encode, get_embedder
+    first = encode(["Study objectives"])[0]
+    get_embedder.cache_clear()
+    import socket
+    def offline(*args, **kwargs):
+        raise OSError("offline")
+    monkeypatch.setattr(socket.socket, "connect", offline)
+    assert encode(["Study objectives"])[0] == first

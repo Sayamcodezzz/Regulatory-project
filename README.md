@@ -33,7 +33,7 @@ Use authority ICH and title ICH E3 for CSR, or FDA for US labels. Only approved 
 
 Cover letters use normalized first-page text rectangles from COVER WATER. The preview excludes blocks starting in the bottom 5% and ignores imagery and typography. No exemplar PDF is distributed.
 
-Save the full review ID to reopen the review. Use the administrator token to append a decision and reason without editing the evidence. Anyone with the ID can read the history. Decisions are advisory and do not identify individual reviewers.
+Save the full review ID to reopen the review. Use the administrator token to append a decision and reason without editing the evidence. Reopening a review also requires the token. Decisions are advisory and do not identify individual reviewers.
 
 ## Not implemented yet
 Authentication, organization isolation, full migrations, scanned PDF OCR, robust table extraction, automated correct regulatory applicability determination, reviewed regulatory rule catalogue, validation against human-labeled benchmark datasets, background worker queue, audit approval workflows, ten-principle governance enforcement, and production security.
@@ -58,3 +58,11 @@ The API stores 384-dimensional guideline embeddings and uses exact pgvector cosi
 Outside Compose, set DATABASE_URL to a PostgreSQL connection URI, or export POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER and POSTGRES_PASSWORD. The database must have pgvector installed. A database administrator can run `CREATE EXTENSION IF NOT EXISTS vector;` in advance. Existing SQLite data is not migrated automatically.
 
 For backend tests, create a dedicated empty database ending in _test with pgvector available. Export TEST_DATABASE_URL pointing to that database. From backend, install requirements-ci.txt and run `PYTHONPATH=. pytest -v`. Tests use deterministic vectors and roll back test writes. CI provisions a separate PostgreSQL service.
+
+### Embedding troubleshooting
+
+Run `docker compose exec backend python -m app.embeddings` to download or check the BGE-small model. The first run needs access to Hugging Face. Later launches check the persistent model cache first. The administrator-only `GET /health/embeddings` endpoint accepts the X-Admin-Token header and runs a probe through the same encoder. A successful probe returns 384 dimensions. Incomplete, nonfinite or zero vectors stop indexing before any guideline rows are saved. A 503 means the encoder could not run successfully.
+
+### Optional legacy SQLite import
+
+Back up the old database and stop writes first. From the backend directory with dependencies installed, point DATABASE_URL at a dedicated empty PostgreSQL target. Run `python -m app.import_sqlite /path/to/regulacheck-dev.db` for a read-only source check. This initializes the target schema and rolls back inserted rows. Repeat with `--apply` to commit the import. The importer accepts the previous schema with or without the decision table. It preserves review IDs, regenerates decision IDs in order, and rejects occupied targets or invalid vectors. Only import trusted legacy databases built with the same BGE model.

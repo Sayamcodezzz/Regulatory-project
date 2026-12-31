@@ -7,6 +7,7 @@ from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Tex
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 from pgvector.sqlalchemy import Vector
+from .embeddings import DIMENSIONS
 
 def database_url():
     if os.getenv("DATABASE_URL"):
@@ -53,7 +54,7 @@ class GuidelineChunk(Base):
     page: Mapped[int] = mapped_column(Integer)
     section: Mapped[str] = mapped_column(String(200), default="")
     content: Mapped[str] = mapped_column(Text)
-    embedding: Mapped[list[float]] = mapped_column(Vector(384))
+    embedding: Mapped[list[float]] = mapped_column(Vector(DIMENSIONS))
     guideline: Mapped[Guideline] = relationship(back_populates="chunks")
 
 class Review(Base):

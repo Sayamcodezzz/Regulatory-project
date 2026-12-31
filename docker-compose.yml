@@ -20,17 +20,20 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
       HF_HOME: /models
+      HF_HUB_DISABLE_XET: "1"
     volumes:
       - modelcache:/models
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy
   frontend:
     build: ./frontend
+    environment:
+      API_PROXY_TARGET: http://backend:8000
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     depends_on:
       - backend
 volumes:

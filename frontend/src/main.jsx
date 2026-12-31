@@ -94,7 +94,7 @@ function App() {
     const id = new FormData(e.currentTarget).get("id").trim();
     setBusy(true); setError(""); setResult(null);
     try {
-      const response = await fetch("/api/reviews/" + encodeURIComponent(id));
+      const response = await fetch("/api/reviews/" + encodeURIComponent(id), {headers: {"x-admin-token": adminToken}});
       if (!response.ok) throw new Error("Could not retrieve review.");
       setResult(await response.json());
     } catch (err) { setError(err.message); }
@@ -132,12 +132,12 @@ function App() {
       </form>
       <details className="panel" open={!!result}>
         <summary>Reviewer tools</summary>
-        <label>Administrator token to save decisions<input type="password" autoComplete="off" value={adminToken} onChange={e => setAdminToken(e.target.value)}/></label>
+        <label>Administrator token to reopen reviews and save decisions<input type="password" autoComplete="off" value={adminToken} onChange={e => setAdminToken(e.target.value)}/></label>
         <form onSubmit={reopen}>
           <label>Review ID<input name="id" required /></label>
-          <button disabled={busy}>Reopen review</button>
+          <button disabled={busy || !adminToken}>Reopen review</button>
         </form>
-        <p>Anyone with the review ID can read notes. Keep sensitive information out of this prototype.</p>
+        <p>Reopening requires the administrator token. Keep sensitive information out of this prototype.</p>
       </details>
       {error && <section className="error" role="alert">{error}</section>}
       {result && <section className="panel results" aria-live="polite">

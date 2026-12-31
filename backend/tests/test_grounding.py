@@ -77,6 +77,7 @@ def test_decisions_preserve_evidence_and_require_token(monkeypatch):
         assert client.post(url.replace("LAYOUT-001", "bad"), headers=headers, json=body).status_code == 404
         for decision in ["FOLLOW_UP", "DISMISSED"]:
             assert client.post(url, headers=headers, json=dict(body, decision=decision)).status_code == 200
-        saved = client.get(path).json()["findings"][-1]
+        assert client.get(path).status_code == 403
+        saved = client.get(path, headers=headers).json()["findings"][-1]
         assert [d["decision"] for d in saved.pop("history")] == ["FOLLOW_UP", "DISMISSED"]
         assert saved == finding

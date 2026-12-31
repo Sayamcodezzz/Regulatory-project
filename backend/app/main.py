@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from .layout import compare_layout, REFERENCE_HASH
 from .db import FindingDecision, Guideline, Review, get_db, init_db
 from .rag import ingest
+from .embeddings import EmbeddingError, MODEL_ID, encode
 from .reviewer import review_document
 from .letter_template import evaluate_template
 
@@ -39,15 +40,24 @@ def extract_pages(raw:bytes)->list[str]:
     except HTTPException: raise
     except Exception: raise HTTPException(422,"Unable to parse PDF") from None
 
-async def upload_pdf(file:UploadFile):
+def upload_pdf(file:UploadFile):
     if not file.filename or not file.filename.lower().endswith(".pdf"): raise HTTPException(415,"PDF only")
-    raw=await file.read(MAX_BYTES+1)
+    raw=file.file.read(MAX_BYTES+1)
     if len(raw)>MAX_BYTES: raise HTTPException(413,"PDF exceeds 15 MB")
     if not raw.startswith(b"%PDF-"): raise HTTPException(415,"Invalid PDF signature")
     return raw,extract_pages(raw)
 
 @app.get("/health")
 def health(): return {"status":"ok"}
+
+@app.get("/health/embeddings", dependencies=[Depends(require_admin)])
+def embedding_health():
+    try:
+        vector = encode(["Study objectives"])[0]
+    except EmbeddingError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return {"status": "ready", "model": MODEL_ID, "dimensions": len(vector)}
+
 
 @app.get("/api/document-types")
 def types(db:Session=Depends(get_db)):
@@ -61,12 +71,13 @@ def guidelines(document_type:DocumentType|None=None,db:Session=Depends(get_db)):
     return [{"id":g.id,"title":g.title,"authority":g.authority,"jurisdiction":g.jurisdiction,"document_type":g.document_type,"version":g.version,"approved":g.approved,"source_sha256":g.source_sha256} for g in db.scalars(query).all()]
 
 @app.post("/api/guidelines",dependencies=[Depends(require_admin)])
-async def create_guideline(document_type:DocumentType=Form(...),jurisdiction:str=Form(...),title:str=Form(...),version:str=Form(...),authority:str=Form(...),file:UploadFile=File(...),db:Session=Depends(get_db)):
+def create_guideline(document_type:DocumentType=Form(...),jurisdiction:str=Form(...),title:str=Form(...),version:str=Form(...),authority:str=Form(...),file:UploadFile=File(...),db:Session=Depends(get_db)):
     if any(not v.strip() for v in (jurisdiction,title,version,authority)): raise HTTPException(422,"Guideline metadata missing")
-    raw,pages=await upload_pdf(file)
+    raw,pages=upload_pdf(file)
     if document_type == "ADMINISTRATIVE_DOCUMENT" or hashlib.sha256(raw).hexdigest() == REFERENCE_HASH:
         raise HTTPException(422, "The cover letter is a nonbinding layout reference only.")
     try: g=ingest(db,title=title.strip(),authority=authority.strip(),jurisdiction=jurisdiction.strip().upper(),document_type=document_type,version=version.strip(),raw=raw,pages=pages)
+    except EmbeddingError as e: raise HTTPException(503, str(e)) from e
     except ValueError as e: raise HTTPException(409,str(e)) from e
     return {"id":g.id,"approved":False,"chunks":len(g.chunks),"message":"Indexed but inactive until qualified expert approval."}
 
@@ -74,12 +85,14 @@ async def create_guideline(document_type:DocumentType=Form(...),jurisdiction:str
 def approve(guideline_id:str,db:Session=Depends(get_db)):
     g=db.get(Guideline,guideline_id)
     if not g: raise HTTPException(404,"Guideline not found")
+    if g.document_type == "ADMINISTRATIVE_DOCUMENT" or g.source_sha256 == REFERENCE_HASH:
+        raise HTTPException(422, "Cover letters cannot be activated as guidelines.")
     g.approved=True;db.commit()
     return {"id":g.id,"approved":True,"warning":"Prototype activation only; document regulatory-expert signoff externally."}
 
 @app.post("/api/reviews")
-async def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLOBAL"),label_format:Literal["PLR","LEGACY","UNKNOWN"]=Form("UNKNOWN"),selected_section:str=Form(""),letter_subtype:Literal["COMPANY_COVER_LETTER","FDA_APPROVAL_LETTER"]=Form("COMPANY_COVER_LETTER"),file:UploadFile=File(...),db:Session=Depends(get_db)):
-    raw,pages=await upload_pdf(file)
+def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLOBAL"),label_format:Literal["PLR","LEGACY","UNKNOWN"]=Form("UNKNOWN"),selected_section:str=Form(""),letter_subtype:Literal["COMPANY_COVER_LETTER","FDA_APPROVAL_LETTER"]=Form("COMPANY_COVER_LETTER"),file:UploadFile=File(...),db:Session=Depends(get_db)):
+    raw,pages=upload_pdf(file)
     if not any(p.strip() for p in pages):
         result={"status":"NOT_VERIFIABLE","guideline_ids":[],"findings":[],"warning":"No selectable text. OCR required."}
     else:
@@ -93,12 +106,13 @@ async def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLO
                     result["warning"] += " First-page text geometry unavailable."
             else:
                 result=review_document(db,document_type,jurisdiction.strip().upper(),pages,label_format=label_format,selected_section=selected_section.strip())
+        except EmbeddingError as e: raise HTTPException(503, str(e)) from e
         except Exception: raise HTTPException(503,"Review engine unavailable. No compliance conclusion produced.") from None
     saved=Review(document_type=document_type,filename=file.filename[:255],file_sha256=hashlib.sha256(raw).hexdigest(),page_count=len(pages),guideline_ids=result["guideline_ids"],status=result["status"],findings=result["findings"])
     db.add(saved);db.commit()
     return {"id":saved.id,"document_type":document_type,"page_count":len(pages),"review_status":result["status"],"guideline_status":"REFERENCE_TEMPLATE_ONLY" if document_type == "ADMINISTRATIVE_DOCUMENT" else ("SCOPED_APPROVED_SOURCES" if result["guideline_ids"] else "MISSING_OR_NOT_RETRIEVED"),"findings":result["findings"],"warning":result["warning"],"review_method":result.get("review_method","REGULATORY_RAG"),"template_name":result.get("template_name")}
 
-@app.get("/api/reviews/{review_id}")
+@app.get("/api/reviews/{review_id}", dependencies=[Depends(require_admin)])
 def get_review(review_id:str,db:Session=Depends(get_db)):
     r=db.get(Review,review_id)
     if not r: raise HTTPException(404,"Review not found")
