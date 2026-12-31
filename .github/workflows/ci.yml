@@ -2,6 +2,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -31,6 +32,14 @@ jobs:
       - name: Enable pgvector with psql
         run: psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS vector;' -c "SELECT extversion FROM pg_extension WHERE extname = 'vector';"
       - run: PYTHONPATH=. pytest -v
+      - name: Verify BGE retrieval on CPU with PostgreSQL
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+        env:
+          HF_HUB_DISABLE_XET: "1"
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements.txt
+          PYTHONPATH=. pytest -v tests/live_bge.py
   frontend:
     runs-on: ubuntu-latest
     defaults:
