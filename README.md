@@ -1,41 +1,35 @@
-# RegulaCheck AI — Regulatory Affairs Document Reviewer
+# RegulaCheck AI — Regulatory Affairs RAG Prototype
 
-A human-reviewed regulatory document validation platform with **three isolated guideline pipelines**.
+This project is a **preliminary, human-reviewed regulatory evidence-search system**, not a regulatory compliance certification or medical decision engine.
 
-> Status: Initial foundation. The software is not a substitute for a qualified regulatory review, and does not grant or certify regulatory approval.
+## Three isolated document types
+- CSR synopsis: ICH E3 (Step 4, 30 November 1995), Section 2 and Annex I, after source ingestion and activation.
+- Selected label section: US FDA 21 CFR 201.56/201.57 or 201.80, as applicable; the user supplied excerpts, not a complete source. Choose PLR or legacy and a specific section.
+- Cover letter or administrative summary: awaiting governing requirements and subtype specification. FDA-issued approval letters are **not** applicant cover letters.
 
-## Document types
+## Built RAG components
+- PostgreSQL/pgvector persistence for guidelines, text chunks, embeddings and preliminary reviews.
+- PDF extraction with PyMuPDF; page-linked chunking and SHA-256 provenance.
+- Sentence-transformers BGE-small-en-v1.5 embeddings, cosine similarity + keyword overlap retrieval.
+- Hard retrieval filters: category, jurisdiction and approved source.
+- Preliminary retrieval questions for CSR and scoped FDA labeling sections.
+- Optional Gemini interpretation, restricted to human-review and unverifiable statuses.
+- React interface for uploading reports, indexing guideline PDFs and viewing paired page evidence.
+- Automated API/retrieval tests and GitHub Actions CI.
 
-| Type | Rule source | Current state |
-| --- | --- | --- |
-| `CSR_SYNOPSIS` | ICH E3 (1995), especially Section 2 and Annex I | Initial *review prompts/checklist* available; subject to regulatory verification |
-| `LABEL_SECTION` | Product/jurisdiction-specific labeling guidelines | Guidelines not supplied; no compliance decision |
-| `ADMINISTRATIVE_DOCUMENT` | Submission-type/jurisdiction-specific administrative guidance | Guidelines not supplied; no compliance decision |
+## Local development
+1. `cp .env.example .env`; set strong local `POSTGRES_PASSWORD` and `ADMIN_API_TOKEN`.
+2. `docker compose up --build`.
+3. Open http://localhost:5173; Swagger at http://localhost:8000/docs.
+4. Upload the provided `E3_Guideline(1).pdf` under Guideline sources (CSR_SYNOPSIS, GLOBAL). An approved human reviewer must verify the correct source version and applicability before activating it.
+5. For label reviews, obtain and index a full, verified PDF of the applicable 21 CFR source. Select US, relevant PLR/legacy category and selected section. **Do not activate from screenshots alone.**
+6. Under Document review upload a sample. Results cite guideline and document page excerpts; they never assert regulatory approval.
 
-Examples such as clinical study synopses, prescribing information and an FDA-issued approval letter are **test fixtures, not universal regulatory rules**. An FDA approval letter is different from an applicant cover letter.
+The embedding model is downloaded on first use; network connectivity and model storage are required. Set optional `GEMINI_API_KEY` only for authorized, nonconfidential data. External provider calls can transfer user text to the provider.
 
-## Initial implementation
+## Not implemented yet
+Authentication, organization isolation, full migrations, scanned PDF OCR, robust table extraction, automated correct regulatory applicability determination, reviewed regulatory rule catalogue, validation against human-labeled benchmark datasets, background worker queue, audit approval workflows, ten-principle governance enforcement, and production security.
 
-- FastAPI backend for PDF upload, text extraction, classification, evidence collection and rule-based preliminary findings.
-- PostgreSQL persistence for documents, rules, chunks and reviews. Development can use SQLite.
-- React/Vite interface for selecting a document type, uploading PDF, and reviewing findings.
-- Human review requirements, auditable provenance, and strong refusal to treat missing guidelines as compliance.
-- Planned next: pgvector embeddings, hybrid RAG, scoped authoritative guideline ingestion and version approval, LLM-assisted evaluation, PDF evidence highlighting.
+**Do not deploy publicly or upload confidential patient/clinical documents yet.** The developer administrator token is not a production authentication system.
 
-See [Development plan](docs/PROJECT_PLAN.md) and [Architecture](docs/ARCHITECTURE.md).
-
-## Quick start
-
-```sh
-docker compose up --build
-```
-
-Frontend: http://localhost:5173 · Backend API: http://localhost:8000/docs
-
-The starter deliberately **does not** activate external LLM services or accept an AI compliance verdict.
-
-## Important boundaries
-
-- Original ICH E3 guideline was supplied for project analysis; do not confuse the initial checklist with a formally approved regulatory ruleset.
-- Users must supply the distinct labeling and administrative guidelines before those categories can be evaluated.
-- Uploaded documents should be handled as confidential; this prototype needs a security review before use with confidential clinical or patient data.
+See [Development plan](docs/PROJECT_PLAN.md), [Architecture](docs/ARCHITECTURE.md), and [FDA label excerpt mapping](docs/LABEL_GUIDELINE_MAPPING.md).

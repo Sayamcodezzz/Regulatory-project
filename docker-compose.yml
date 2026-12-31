@@ -1,11 +1,37 @@
 services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: regulacheck
+      POSTGRES_USER: regulacheck
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U regulacheck -d regulacheck"]
+      interval: 5s
+      retries: 15
   backend:
     build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://regulacheck:${POSTGRES_PASSWORD}@db:5432/regulacheck
+      ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
+      HF_HOME: /models
+    volumes:
+      - modelcache:/models
     ports:
       - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
   frontend:
     build: ./frontend
     ports:
       - "5173:5173"
     depends_on:
       - backend
+volumes:
+  pgdata:
+  modelcache:

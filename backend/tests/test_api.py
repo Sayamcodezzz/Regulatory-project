@@ -1,32 +1,28 @@
+import fitz
 from fastapi.testclient import TestClient
 from app.main import app
 
-client = TestClient(app)
+def pdf(text="Study title"):
+    d=fitz.open();p=d.new_page();p.insert_text((40,40),text)
+    raw=d.tobytes();d.close();return raw
 
 def test_health_and_types():
-    assert client.get("/health").json() == {"status": "ok"}
-    types = client.get("/api/document-types").json()
-    assert len(types) == 3
-    assert types[1]["guideline_status"] == "MISSING"
+    with TestClient(app) as c:
+        assert c.get("/health").json()=={"status":"ok"}
+        assert len(c.get("/api/document-types").json())==3
 
-def test_reject_nonpdf():
-    res = client.post("/api/reviews", data={"document_type": "CSR_SYNOPSIS"},
-                      files={"file": ("example.txt", b"hello", "text/plain")})
-    assert res.status_code == 415
+def test_invalid_files():
+    with TestClient(app) as c:
+        assert c.post("/api/reviews",data={"document_type":"CSR_SYNOPSIS"},files={"file":("test.txt",b"text")}).status_code==415
+        assert c.post("/api/reviews",data={"document_type":"CSR_SYNOPSIS"},files={"file":("test.pdf",b"%PDF-invalid")}).status_code==422
 
-def test_invalid_pdf():
-    res = client.post("/api/reviews", data={"document_type": "CSR_SYNOPSIS"},
-                      files={"file": ("example.pdf", b"%PDF-not-a-pdf", "application/pdf")})
-    assert res.status_code == 422
+def test_missing_guidelines():
+    with TestClient(app) as c:
+        r=c.post("/api/reviews",data={"document_type":"LABEL_SECTION","jurisdiction":"US","label_format":"PLR","selected_section":"Warnings and Precautions"},files={"file":("label.pdf",pdf(),"application/pdf")})
+        assert r.status_code==200
+        assert r.json()["review_status"]=="NOT_VERIFIABLE"
 
-def test_label_requires_guidelines():
-    import fitz
-    doc = fitz.open()
-    page = doc.new_page()
-    page.insert_text((40, 40), "Indications and usage")
-    raw = doc.tobytes()
-    doc.close()
-    res = client.post("/api/reviews", data={"document_type": "LABEL_SECTION"},
-                      files={"file": ("label.pdf", raw, "application/pdf")})
-    assert res.status_code == 200
-    assert res.json()["review_status"] == "NOT_VERIFIABLE"
+def test_admin_requires_token(monkeypatch):
+    monkeypatch.delenv("ADMIN_API_TOKEN",raising=False)
+    with TestClient(app) as c:
+        assert c.post("/api/guidelines",data={"document_type":"CSR_SYNOPSIS"},files={"file":("e3.pdf",pdf(),"application/pdf")}).status_code==503

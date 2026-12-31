@@ -1,45 +1,22 @@
-# Development plan
+# RegulaCheck Development Plan
 
-## Scope
-One RegulaCheck platform, three independent guideline collections: CSR_SYNOPSIS, LABEL_SECTION, ADMINISTRATIVE_DOCUMENT. ICH E3 is the first source; no labeling or administrative regulatory source is supplied yet. The ten AI governance principles govern the software, not document compliance.
+## Implemented in this branch — phase 1/2 prototype
+- PostgreSQL + pgvector tables via SQLAlchemy, guideline-source metadata and persistence.
+- PDF source ingestion, SHA-256 and page-aware chunking.
+- Sentence-transformers embeddings and hybrid similarity + lexical-overlap ranking.
+- Scoped retrieval by document type, jurisdiction and active guideline source.
+- Evidence-linked CSR and selected US label RAG questions; optional Gemini semantic commentary.
+- React guideline ingestion / preliminary review interface and offline retrieval unit tests.
 
-## Milestones and acceptance criteria
+## Next — safe clinical production trajectory
+1. Replace create_all with Alembic migrations; add per-organization scope, user authentication, roles, reviewer approval log and protected object storage.
+2. Curate and expert-approve a versioned ICH E3 synopsis rule set, with applicability gates.
+3. Ingest official *full* 21 CFR 201.56, 201.57 and 201.80 sources; verify applicable PLR/legacy format and selected-section rules. The supplied screenshots are evidence of requirements but are not the entire legal text.
+4. Obtain authoritative cover letter / administrative summary guidelines, classify document subtype and create validated rules.
+5. Implement OCR, structural heading/table parsing, deterministic numerical consistency checks, citation validation, reranking, token-budget and prompt-injection protections.
+6. Implement approval workflows and audit records, model evaluation datasets, measuring recall/precision and critical finding miss rates.
+7. Map the ten AI governance principles to monitored controls, independent reviewer signoff, privacy policy and model lifecycle management.
+8. Integrate asynchronous worker, load tests, deployment hardening and continuous regression tests.
 
-### Phase 0 — foundation (this commit)
-- FastAPI upload and analysis endpoints with bounded PDF input.
-- PDF page extraction, classification, seeded *nonbinding* ICH E3 section 2/Annex I checklist, provenance and rule-driven findings.
-- Browser UI for selecting a type, uploading and viewing review findings.
-- Automated tests for rule matching, category separation, missing-guideline handling.
-- No unverified PASS or regulatory approval claims.
-
-### Phase 1 — persistence and knowledge management
-- PostgreSQL models/migrations: guideline sources/versions, rules, documents, chunks, jobs, findings, reviewer actions, audit events.
-- pgvector, scoped source ingestion with section/page metadata and hash.
-- Regulatory expert approval/activation of rules and guideline versions.
-- Accept when cross-category and cross-organization retrieval are impossible by tests.
-
-### Phase 2 — evidence-oriented RAG
-- Hybrid keyword/vector retrieval per rule; OCR for scans; table-aware extraction.
-- Evidence mapping to page/section, semantic aliases, abstentions on insufficient evidence.
-- Test recall and precision with reviewed examples; never fabricate citations.
-
-### Phase 3 — human workflow
-- SSO/auth/RBAC, confidential file storage, reviewer comments and status transition audit.
-- PDF source navigation, pending/accepted/rejected/escalated statuses and exports.
-- Secure upload handling, retention and privacy controls.
-
-### Phase 4 — additional guideline packs
-- Label section guidance: official source and chosen jurisdiction/version required.
-- Applicant cover letter / administrative summary guidance: official source and submission type required.
-- Regulator-issued approval letter is a different administrative subtype.
-- Add dedicated tests/fixtures and independently approved checklists.
-
-### Phase 5 — model evaluation and governance
-- Ten-principle governance control register, risks, benchmarks, model/prompt versions and change management.
-- Clinical/regulatory expert signoff and CI regression suites.
-
-## Out of scope for MVP
-Regulatory submission approvals, unsupervised clinical decisions, legal compliance certifications and reliance on PDF samples as authoritative rules.
-
-## Next action
-Provide the authoritative guideline files for label and administrative documents, and have a regulatory expert verify ICH E3-derived synopsis checks.
+## Non-goals
+No unsupervised regulatory approval, diagnosis, formal compliance certification or unverified legal claim.

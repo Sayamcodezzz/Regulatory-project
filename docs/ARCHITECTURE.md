@@ -1,12 +1,27 @@
-# Architecture decisions
+# RegulaCheck Architecture — RAG Prototype
 
-- Shared API, parser, audit framework and (later) RAG infrastructure; isolated guideline scopes.
-- Uploaded documents are evidence, not instructions. Samples are structurally illustrative only.
-- ICH E3 Step 4 (30 Nov 1995) section 2 describes a brief synopsis, usually three pages, with numerical results. Annex I is an **example**, not a mandatory pixel-perfect layout.
-- A standalone synopsis is not the entire integrated CSR. Sections 9–16 of ICH E3 describe the full report; do not flag missing full-CSR appendices in a standalone synopsis by default.
-- Rule outcomes: PRESENT, NOT_FOUND, NOT_APPLICABLE, NOT_VERIFIABLE. Text presence only is never scientific adequacy.
-- Unapproved guideline packs are never claimed to be compliant. Human review is always required.
-- Seed rules are illustrative prompts subject to regulatory validation. Results include the source section and extracted evidence.
-- Future workflow: upload -> extract page text -> metadata -> source-filtered hybrid retrieve -> deterministic checks -> grounded LLM interpretation -> citations -> human review -> report.
-- Database scope keys: organization, document type, subtype, authority/jurisdiction, guideline version, approval status.
-- Security: authentication, access controls, malware scanning, encrypted storage and retention policies must be added before processing confidential data.
+Document types are strictly scoped: CSR_SYNOPSIS, LABEL_SECTION and ADMINISTRATIVE_DOCUMENT. Shared PDF extraction and embeddings do not imply shared guideline requirements.
+
+## Main flow
+1. Upload an official guideline PDF with document type, jurisdiction, authority and version. Compute SHA-256.
+2. Extract pages and chunk them without crossing page boundaries. Compute BGE-small-en-v1.5 384-dimensional embeddings, normalize for cosine similarity, persist in pgvector.
+3. Administrator may activate a previously verified guideline; source activation must be separately documented by a qualified regulatory reviewer.
+4. User uploads a document and declares jurisdiction and applicable context.
+5. RAG questions are scoped by document type. For US label sections, require PLR vs legacy applicability plus selected section.
+6. Retrieve approved sources by hard filter (document type, jurisdiction, approval), rank vector similarity and token overlap.
+7. Retrieve best matching uploaded-document passages; optionally call Gemini for *preliminary* commentary.
+8. Store excerpts and page references in a review record. Status is NEEDS_HUMAN_REVIEW or NOT_VERIFIABLE, never PASS.
+
+## Limitations and risks
+- Source excerpts are untrusted data; prompt injection is not eliminated by written instructions.
+- Keyword overlap is not a true BM25 implementation.
+- Text chunks do not preserve PDF tables or image information. No OCR.
+- No rules guarantee adequate or correct clinical interpretation.
+- A user selecting an applicability branch is not verified by the service.
+- Guideline chunks returned by top-k relevance may omit relevant conditions; a human must inspect the full regulation.
+- The current workflow uses SQLAlchemy create_all, not Alembic migrations.
+- Indexing/model inference runs synchronously and will not scale to concurrent high-volume requests.
+- No document, reviewer, organization or user identity protection. This is **development only**.
+- Approval API controls activation with a shared dev token; cannot demonstrate accountable approval.
+- External Gemini interpretation is optional, may incur costs and is prohibited for confidential patient/clinical text absent authorization.
+- The ten governance principles require verifiable controls, not static UI labels.

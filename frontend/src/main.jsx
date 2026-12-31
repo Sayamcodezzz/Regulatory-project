@@ -1,42 +1,137 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 
 const types = [
-  ["CSR_SYNOPSIS", "CSR Synopsis", "ICH E3 – initial evidence prompts"],
-  ["LABEL_SECTION", "Selected Label Section", "Guidelines not supplied"],
-  ["ADMINISTRATIVE_DOCUMENT", "Cover Letter / Administrative Summary", "Guidelines not supplied"]
+  ["CSR_SYNOPSIS", "CSR Synopsis"],
+  ["LABEL_SECTION", "Selected Label Section"],
+  ["ADMINISTRATIVE_DOCUMENT", "Cover Letter / Administrative Summary"],
 ];
+
 function App() {
   const [type, setType] = useState(types[0][0]);
+  const [jurisdiction, setJurisdiction] = useState("GLOBAL");
+  const [labelFormat, setLabelFormat] = useState("UNKNOWN");
+  const [selectedSection, setSelectedSection] = useState("");
   const [file, setFile] = useState(null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  async function review(e) {
-    e.preventDefault();
-    setError(""); setResult(null); setBusy(true);
-    const body = new FormData(); body.append("document_type", type); body.append("file", file);
+  const [tab, setTab] = useState("review");
+  const [guidelines, setGuidelines] = useState([]);
+  const [adminToken, setAdminToken] = useState("");
+  const [sourceFile, setSourceFile] = useState(null);
+  const [sourceTitle, setSourceTitle] = useState("ICH E3");
+  const [sourceVersion, setSourceVersion] = useState("1995");
+  const [sourceAuthority, setSourceAuthority] = useState("ICH");
+  const [adminError, setAdminError] = useState("");
+  const [adminMessage, setAdminMessage] = useState("");
+
+  async function loadGuidelines() {
     try {
-      const response = await fetch("/api/reviews", { method: "POST", body });
-      const data = await response.json();
-      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Analysis failed");
-      setResult(data);
-    } catch (err) { setError(err.message); }
+      const r = await fetch("/api/guidelines");
+      if (r.ok) setGuidelines(await r.json());
+    } catch (_) { setAdminError("Guideline index unavailable."); }
+  }
+  useEffect(() => { loadGuidelines(); }, []);
+
+  async function review(e) {
+    e.preventDefault(); setBusy(true); setError(""); setResult(null);
+    const form = new FormData();
+    form.append("document_type", type);
+    form.append("jurisdiction", jurisdiction);
+    form.append("label_format", labelFormat);
+    form.append("selected_section", selectedSection);
+    form.append("file", file);
+    try {
+      const r = await fetch("/api/reviews", { method: "POST", body: form });
+      const v = await r.json();
+      if (!r.ok) throw new Error(typeof v.detail === "string" ? v.detail : "Review failed");
+      setResult(v);
+    } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
-  return <main><header><span className="mark">✦</span><div><h1>RegulaCheck AI</h1><p>Evidence-first regulatory document review</p></div></header>
-    <section className="intro"><span className="eyebrow">PRELIMINARY REVIEW</span><h2>Review regulatory documents with traceable evidence.</h2>
-      <p>Three document-specific pipelines. Human verification required for every assessment.</p></section>
-    <form onSubmit={review} className="panel"><h3>New document review</h3><label htmlFor="kind">Document category</label>
-      <select id="kind" value={type} onChange={e=>setType(e.target.value)}>{types.map(([id,title])=><option key={id} value={id}>{title}</option>)}</select>
-      <p className="hint">{types.find(([id])=>id===type)?.[2]}</p>
-      <label htmlFor="pdf">PDF document</label><input id="pdf" type="file" accept=".pdf,application/pdf" onChange={e=>setFile(e.target.files?.[0]||null)} required />
-      <button disabled={busy||!file}>{busy ? "Extracting evidence…" : "Start preliminary review"}</button></form>
-    {error && <section className="error" role="alert">{error}</section>}
-    {result && <section className="panel results" aria-live="polite"><h3>Preliminary findings</h3><div className="meta">Pages: {result.page_count} · Status: {result.review_status} · Guidelines: {result.guideline_status}</div>
-      <p className="warning">{result.warning}</p>{result.findings.map(f=><article key={f.rule_id} className="finding"><div className="findingtop"><strong>{f.section}</strong><span className={f.status==="PRESENT"?"present":"missing"}>{f.status}</span></div>
-        <small>{f.rule_id} · {f.guideline} · {f.source_section}</small><p>{f.message}</p>{f.evidence && <blockquote>Page {f.evidence.page}: {f.evidence.excerpt}</blockquote>}</article>)}</section>}
-    <footer>Not a regulatory compliance certification. Sample files do not establish legal requirements.</footer></main>;
+  async function ingest(e) {
+    e.preventDefault(); setAdminError(""); setAdminMessage("");
+    const form = new FormData();
+    form.append("document_type", type);
+    form.append("jurisdiction", jurisdiction);
+    form.append("title", sourceTitle);
+    form.append("version", sourceVersion);
+    form.append("authority", sourceAuthority);
+    form.append("file", sourceFile);
+    try {
+      const r = await fetch("/api/guidelines", { method: "POST", headers: { "x-admin-token": adminToken }, body: form });
+      const v = await r.json();
+      if (!r.ok) throw new Error(typeof v.detail === "string" ? v.detail : "Indexing failed");
+      setAdminMessage("Indexed " + v.chunks + " chunks; guideline is pending regulatory expert approval.");
+      loadGuidelines();
+    } catch (e) { setAdminError(e.message); }
+  }
+  async function activate(id) {
+    setAdminError(""); setAdminMessage("");
+    try {
+      const r = await fetch("/api/guidelines/" + encodeURIComponent(id) + "/approve", { method: "POST", headers: { "x-admin-token": adminToken } });
+      const v = await r.json();
+      if (!r.ok) throw new Error(typeof v.detail === "string" ? v.detail : "Activation failed");
+      setAdminMessage("Source activated; document regulatory expert approval separately.");
+      loadGuidelines();
+    } catch (e) { setAdminError(e.message); }
+  }
+  function chooseType(next) { setType(next); if (next === "LABEL_SECTION") setJurisdiction("US"); }
+  return <main>
+    <header><span className="mark">✦</span><div><h1>RegulaCheck AI</h1><p>Evidence-grounded pharmaceutical document review</p></div></header>
+    <section className="intro"><span className="eyebrow">EARLY RAG PROTOTYPE · HUMAN REVIEW REQUIRED</span><h2>Analyze regulatory documents against the right guideline.</h2><p>Three isolated document categories. Uploaded PDFs are never considered official requirements.</p></section>
+    <nav className="tabs"><button type="button" className={tab === "review" ? "active" : ""} onClick={() => setTab("review")}>Document review</button><button type="button" className={tab === "sources" ? "active" : ""} onClick={() => setTab("sources")}>Guideline sources</button></nav>
+    {tab === "review" ? <>
+      <form className="panel" onSubmit={review}>
+        <h3>New preliminary review</h3>
+        <label htmlFor="type">Document category</label>
+        <select id="type" value={type} onChange={e => chooseType(e.target.value)}>{types.map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select>
+        <label htmlFor="region">Jurisdiction</label>
+        <input id="region" value={jurisdiction} onChange={e => setJurisdiction(e.target.value)} required />
+        {type === "LABEL_SECTION" && <>
+          <label htmlFor="format">FDA labeling format / applicability</label>
+          <select id="format" value={labelFormat} onChange={e => setLabelFormat(e.target.value)}><option value="UNKNOWN">Not yet established</option><option value="PLR">PLR (21 CFR 201.56(d) / 201.57)</option><option value="LEGACY">Older format (21 CFR 201.56(e) / 201.80)</option></select>
+          <label htmlFor="section">Selected labeling section</label>
+          <input id="section" placeholder="e.g., Warnings and Precautions" value={selectedSection} onChange={e => setSelectedSection(e.target.value)} />
+          <p className="hint">Establish the applicable regulation before choosing a format. A selected section must not be assessed as an entire label.</p>
+        </>}
+        <label htmlFor="pdf">PDF document</label>
+        <input id="pdf" type="file" accept=".pdf,application/pdf" onChange={e => setFile(e.target.files?.[0] || null)} required/>
+        <button disabled={!file || busy}>{busy ? "Retrieving supporting passages…" : "Start preliminary RAG review"}</button>
+      </form>
+      {error && <section className="error" role="alert">{error}</section>}
+      {result && <section className="panel results" aria-live="polite">
+        <h3>Review {result.id?.slice(0, 8)}</h3>
+        <div className="meta">Pages: {result.page_count} · Review: {result.review_status} · Source status: {result.guideline_status}</div>
+        <p className="warning">{result.warning}</p>
+        {result.findings.map(f => <article className="finding" key={f.rule_id}>
+          <div className="findingtop"><strong>{f.section}</strong><span className={f.status === "NEEDS_HUMAN_REVIEW" ? "present" : "missing"}>{f.status}</span></div>
+          <small>{f.rule_id}</small><p>{f.message}</p>
+          {f.ai_assessment && <p><strong>Optional AI interpretation:</strong> {f.ai_assessment.explanation}<br/><strong>Suggested reviewer action:</strong> {f.ai_assessment.recommendation}</p>}
+          {f.document_evidence?.map((ev, i) => <blockquote key={i}><strong>Document — page {ev.page}</strong><br/>{ev.content}</blockquote>)}
+          {f.guideline_evidence?.map((ev, i) => <blockquote key={i}><strong>{ev.title} v{ev.version} — page {ev.page}</strong><br/>{ev.content}</blockquote>)}
+        </article>)}
+      </section>}
+    </> : <section className="panel">
+      <h3>Regulatory guideline collection</h3>
+      <p className="hint">Developer-only administration. Ingest official PDF guidance, then obtain domain-expert approval before activation.</p>
+      {guidelines.length === 0 ? <p>No regulatory guidelines indexed yet.</p> : guidelines.map(g => <div className="source" key={g.id}><div><strong>{g.title}</strong><br/><small>{g.document_type} · {g.jurisdiction} · {g.version} · {g.approved ? "ACTIVE" : "PENDING"}</small></div>{!g.approved && <button onClick={() => activate(g.id)} type="button">Activate</button>}</div>)}
+      <form onSubmit={ingest}>
+        <label htmlFor="token">Administrator token</label><input id="token" type="password" autoComplete="off" value={adminToken} onChange={e => setAdminToken(e.target.value)} required />
+        <label htmlFor="sourceType">Document category</label><select id="sourceType" value={type} onChange={e => chooseType(e.target.value)}>{types.map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select>
+        <label htmlFor="title">Guideline title</label><input id="title" value={sourceTitle} onChange={e => setSourceTitle(e.target.value)} required />
+        <label htmlFor="version">Version</label><input id="version" value={sourceVersion} onChange={e => setSourceVersion(e.target.value)} required />
+        <label htmlFor="authority">Authority</label><input id="authority" value={sourceAuthority} onChange={e => setSourceAuthority(e.target.value)} required />
+        <label htmlFor="guideline-region">Jurisdiction</label><input id="guideline-region" value={jurisdiction} onChange={e => setJurisdiction(e.target.value)} required />
+        <label htmlFor="sourcePdf">Official guideline PDF</label><input id="sourcePdf" type="file" accept=".pdf,application/pdf" onChange={e => setSourceFile(e.target.files?.[0] || null)} required/>
+        <button disabled={!sourceFile}>Index guideline</button>
+      </form>
+      {adminError && <p className="error" role="alert">{adminError}</p>}
+      {adminMessage && <p className="success">{adminMessage}</p>}
+    </section>}
+    <footer>Prototype only. Do not upload confidential clinical data until authentication, security and retention controls are implemented.</footer>
+  </main>;
 }
-createRoot(document.getElementById("root")).render(<App/>);
+createRoot(document.getElementById("root")).render(<App />);
