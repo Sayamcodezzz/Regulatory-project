@@ -41,3 +41,20 @@ Authentication, organization isolation, full migrations, scanned PDF OCR, robust
 **Do not deploy publicly or upload confidential patient/clinical documents yet.** The developer administrator token is not a production authentication system.
 
 See [Development plan](docs/PROJECT_PLAN.md), [Architecture](docs/ARCHITECTURE.md), and [FDA label excerpt mapping](docs/LABEL_GUIDELINE_MAPPING.md).
+
+## PostgreSQL and pgvector
+
+Docker Compose runs PostgreSQL 16 with pgvector. After starting the stack, open psql with
+`docker compose exec db psql -U regulacheck -d regulacheck`.
+Check the installed extension and stored embedding dimensions with these queries.
+
+```sql
+SELECT extversion FROM pg_extension WHERE extname = 'vector';
+SELECT vector_dims(embedding), count(*) FROM guideline_chunks GROUP BY 1;
+```
+
+The API stores 384-dimensional guideline embeddings and uses exact pgvector cosine distance within the approved source scope before keyword reranking. Uploaded report passages remain transient during ranking. The database retains review findings and evidence excerpts.
+
+Outside Compose, set DATABASE_URL to a PostgreSQL connection URI, or export POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER and POSTGRES_PASSWORD. The database must have pgvector installed. A database administrator can run `CREATE EXTENSION IF NOT EXISTS vector;` in advance. Existing SQLite data is not migrated automatically.
+
+For backend tests, create a dedicated empty database ending in _test with pgvector available. Export TEST_DATABASE_URL pointing to that database. From backend, install requirements-ci.txt and run `PYTHONPATH=. pytest -v`. Tests use deterministic vectors and roll back test writes. CI provisions a separate PostgreSQL service.

@@ -1,10 +1,7 @@
 import fitz
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
 
 from app import rag
-from app.db import Base
 from app.grounding import applicable, check_text, patterns_for
 from app.layout import compare_layout
 from app.letter_template import evaluate_template
@@ -23,27 +20,24 @@ def test_recipient_without_to_prefix():
     assert result["findings"][1]["document_evidence"][0]["page"] == 1
 
 
-def test_grounded_csr_excludes_other_sources_and_unrelated_hits(monkeypatch):
+def test_grounded_csr_excludes_other_sources_and_unrelated_hits(monkeypatch, db):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setattr(rag, "encode", lambda texts: [[1.] + [0.]*383 for _ in texts])
-    engine = create_engine("sqlite://")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db:
-        for title, authority in [("ICH E3", "ICH"), ("ICH E6", "ICH"), ("Other E3", "FDA")]:
-            source = rag.ingest(db, title=title, authority=authority, jurisdiction="GLOBAL",
-                                document_type="CSR_SYNOPSIS", version="1", raw=title.encode(),
-                                pages=["", "Study title and objectives"])
-            source.approved = True
-            db.commit()
-        result = review_document(db, "CSR_SYNOPSIS", "GLOBAL", ["Sponsor: ABC", "Study title: Example"])
-        sponsor, title, objective = result["findings"][:3]
-        assert sponsor["validation"] == "NO_SOURCE_MATCH"
-        assert title["validation"] == "TEXT_LOCATED"
-        assert title["document_evidence"][0]["page"] == 2
-        assert [h["title"] for h in title["guideline_evidence"]] == ["ICH E3"]
-        assert title["guideline_evidence"][0]["page"] == 2
-        assert objective["validation"] == "NO_TEXT_MATCH"
-        assert objective["status"] == "NOT_VERIFIABLE"
+    for title, authority in [("ICH E3", "ICH"), ("ICH E6", "ICH"), ("Other E3", "FDA")]:
+        source = rag.ingest(db, title=title, authority=authority, jurisdiction="GLOBAL",
+                            document_type="CSR_SYNOPSIS", version="1", raw=title.encode(),
+                            pages=["", "Study title and objectives"])
+        source.approved = True
+        db.commit()
+    result = review_document(db, "CSR_SYNOPSIS", "GLOBAL", ["Sponsor: ABC", "Study title: Example"])
+    sponsor, title, objective = result["findings"][:3]
+    assert sponsor["validation"] == "NO_SOURCE_MATCH"
+    assert title["validation"] == "TEXT_LOCATED"
+    assert title["document_evidence"][0]["page"] == 2
+    assert [h["title"] for h in title["guideline_evidence"]] == ["ICH E3"]
+    assert title["guideline_evidence"][0]["page"] == 2
+    assert objective["validation"] == "NO_TEXT_MATCH"
+    assert objective["status"] == "NOT_VERIFIABLE"
 
 
 def test_placeholder_needs_review():

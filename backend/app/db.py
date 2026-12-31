@@ -1,14 +1,27 @@
-"""Postgres/pgvector persistence. SQLite is supported for unit tests only."""
+"""Postgres/pgvector persistence. PostgreSQL with psycopg 3 is required."""
 import os
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, create_engine, event
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, create_engine, text
+from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, sessionmaker
 from pgvector.sqlalchemy import Vector
 
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./regulacheck-dev.db")
-engine = create_engine(DATABASE_URL, pool_pre_ping=True, connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {})
+def database_url():
+    if os.getenv("DATABASE_URL"):
+        url = make_url(os.environ["DATABASE_URL"])
+        if url.get_backend_name() != "postgresql":
+            raise ValueError("DATABASE_URL must point to PostgreSQL with pgvector")
+        return url.set(drivername="postgresql+psycopg")
+    return URL.create(
+        "postgresql+psycopg", username=os.getenv("POSTGRES_USER", "regulacheck"),
+        password=os.getenv("POSTGRES_PASSWORD"), host=os.getenv("POSTGRES_HOST", "localhost"),
+        port=int(os.getenv("POSTGRES_PORT", "5432")), database=os.getenv("POSTGRES_DB", "regulacheck"),
+    )
+
+
+engine = create_engine(database_url(), pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 class Base(DeclarativeBase):
@@ -40,7 +53,7 @@ class GuidelineChunk(Base):
     page: Mapped[int] = mapped_column(Integer)
     section: Mapped[str] = mapped_column(String(200), default="")
     content: Mapped[str] = mapped_column(Text)
-    embedding: Mapped[list[float]] = mapped_column(Vector(384).with_variant(JSON(), "sqlite"))
+    embedding: Mapped[list[float]] = mapped_column(Vector(384))
     guideline: Mapped[Guideline] = relationship(back_populates="chunks")
 
 class Review(Base):
@@ -56,11 +69,9 @@ class Review(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 def init_db():
-    if engine.dialect.name == "postgresql":
-        from sqlalchemy import text
-        with engine.begin() as conn:
-            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-    Base.metadata.create_all(engine)
+    with engine.begin() as conn:
+        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        Base.metadata.create_all(conn)
 
 def get_db():
     with SessionLocal() as session:

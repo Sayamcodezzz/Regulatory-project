@@ -5,6 +5,20 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: regulacheck_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d regulacheck_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgresql://ci:ci@localhost:5432/regulacheck_test
     defaults:
       run:
         working-directory: backend
@@ -14,6 +28,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements-ci.txt
+      - name: Enable pgvector with psql
+        run: psql "$TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS vector;' -c "SELECT extversion FROM pg_extension WHERE extname = 'vector';"
       - run: PYTHONPATH=. pytest -v
   frontend:
     runs-on: ubuntu-latest

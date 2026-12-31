@@ -97,22 +97,15 @@ def retrieve_guidelines(session: Session, document_type: str, jurisdiction: str,
     if session.scalar(select(Guideline.id).where(*scope).limit(1)) is None:
         return []
     vector = encode([query])[0]
-    if session.bind.dialect.name == "postgresql":
-        distance = GuidelineChunk.embedding.cosine_distance(vector)
-        rows = session.execute(
-            select(GuidelineChunk, Guideline, distance.label("distance"))
-            .join(Guideline)
-            .where(*scope)
-            .order_by(distance)
-            .limit(max(limit * 5, 12))
-        ).all()
-        candidates = [(chunk, guideline, 1-float(dist)) for chunk, guideline, dist in rows]
-    else:
-        rows = session.execute(select(GuidelineChunk, Guideline).join(Guideline).where(*scope)).all()
-        candidates = []
-        for chunk, guideline in rows:
-            sim = sum(a*b for a,b in zip(vector, chunk.embedding))
-            candidates.append((chunk, guideline, sim))
+    distance = GuidelineChunk.embedding.cosine_distance(vector)
+    rows = session.execute(
+        select(GuidelineChunk, Guideline, distance.label("distance"))
+        .join(Guideline)
+        .where(*scope)
+        .order_by(distance)
+        .limit(max(limit * 5, 12))
+    ).all()
+    candidates = [(chunk, guideline, 1-float(dist)) for chunk, guideline, dist in rows]
     scored = [
         (0.8 * sim + 0.2 * token_overlap(query, c.content), c, g)
         for c, g, sim in candidates
