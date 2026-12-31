@@ -2,7 +2,6 @@
 import hashlib
 import re
 from functools import lru_cache
-from typing import Iterable
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -84,23 +83,23 @@ def rank_document_evidence(query: str, pieces: list[dict], limit: int = 3) -> li
 def retrieve_guidelines(session: Session, document_type: str, jurisdiction: str,
                         query: str, limit: int = 4) -> list[dict]:
     """Strict document type, jurisdiction and approved-source filtering before vector search."""
+    scope = (Guideline.document_type == document_type, Guideline.jurisdiction == jurisdiction, Guideline.approved.is_(True))
+    # Avoid loading/downloading the embedding model when no applicable source exists.
+    if session.scalar(select(Guideline.id).where(*scope).limit(1)) is None:
+        return []
     vector = encode([query])[0]
     if session.bind.dialect.name == "postgresql":
         distance = GuidelineChunk.embedding.cosine_distance(vector)
         rows = session.execute(
             select(GuidelineChunk, Guideline, distance.label("distance"))
             .join(Guideline)
-            .where(Guideline.document_type == document_type,
-                   Guideline.jurisdiction == jurisdiction, Guideline.approved.is_(True))
+            .where(*scope)
             .order_by(distance)
             .limit(max(limit * 5, 12))
         ).all()
         candidates = [(chunk, guideline, 1-float(dist)) for chunk, guideline, dist in rows]
     else:
-        rows = session.execute(select(GuidelineChunk, Guideline).join(Guideline).where(
-            Guideline.document_type == document_type,
-            Guideline.jurisdiction == jurisdiction, Guideline.approved.is_(True)
-        )).all()
+        rows = session.execute(select(GuidelineChunk, Guideline).join(Guideline).where(*scope)).all()
         candidates = []
         for chunk, guideline in rows:
             sim = sum(a*b for a,b in zip(vector, chunk.embedding))
