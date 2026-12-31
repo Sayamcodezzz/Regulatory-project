@@ -37,7 +37,7 @@ def evaluate_template(pages: list[str], subtype: str = "COMPANY_COVER_LETTER") -
         ("TPL-001", "Document heading and application reference", "header",
          (r"\b(?:NDA|BLA|IND|ANDA)\s*[#: -]?\s*\d{4,}", r"\b(?:subject|re|reference|application number)\s*:",)),
         ("TPL-002", "Recipient and organization", "recipient",
-         (r"(?m)^\s*(?:attention|attn|to)\s*:", r"\b(?:dear\s+(?:dr\.?|mr\.?|ms\.?|mrs\.?)\s+\w+", r"\b(?:regulatory affairs|department)\b")),
+         (r"(?m)^\s*(?:attention|attn|to)\s*:", r"\bdear\s+(?:dr\.?|mr\.?|ms\.?|mrs\.?)\s+\w+", r"\b(?:regulatory affairs|department)\b")),
         ("TPL-003", "Formal salutation", "salutation",
          (r"\bdear\s+[^\n:]{2,80}:", r"\bto whom it may concern\b")),
         ("TPL-004", "Application/product reference in letter body", "body",
