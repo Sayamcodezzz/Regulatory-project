@@ -15,10 +15,10 @@ class Rule:
 
 CSR_RULES = (
     Rule("CSR-001", "Sponsor/company", "ICH E3 Annex I", (r"\bsponsor\b", r"\bcompany\b")),
-    Rule("CSR-002", "Study title", "ICH E3 Annex I", (r"\bstudy title\b", r"\btitle of study\b")),
+    Rule("CSR-002", "Study title", "ICH E3 Annex I", (r"\b(?:study|protocol) title\b", r"\btitle of (?:the )?study\b")),
     Rule("CSR-003", "Study objective(s)", "ICH E3 Annex I", (r"\bobjectives?\b",)),
     Rule("CSR-004", "Study methodology", "ICH E3 Annex I", (r"\bmethodology\b", r"\bstudy design\b")),
-    Rule("CSR-005", "Patient/participant numbers", "ICH E3 Annex I", (r"\bnumber of (patients|subjects|participants)\b", r"\bparticipants? (were )?(randomi[sz]ed|enrolled)\b")),
+    Rule("CSR-005", "Patient/participant numbers", "ICH E3 Annex I", (r"\bnumber of (patients|subjects|participants)\b", r"\b(?:participant|subject|patient)s? disposition(?: and demography)?\b", r"\bparticipants? (were )?(randomi[sz]ed|enrolled)\b")),
     Rule("CSR-006", "Efficacy results", "ICH E3 Annex I", (r"\befficacy results\b", r"\bprimary efficacy\b")),
     Rule("CSR-007", "Safety results", "ICH E3 Annex I", (r"\bsafety results\b", r"\bsafety evaluation\b")),
     Rule("CSR-008", "Conclusions", "ICH E3 Annex I", (r"\bconclusions?\b",)),

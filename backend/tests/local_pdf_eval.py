@@ -21,7 +21,7 @@ def first(finding, key="document"):
     return next((e["page"] for e in finding[key + "_evidence"]), None)
 
 
-def test_private_pdf_citations(db):
+def seed_sources(db):
     root = Path(os.environ["EVAL_DIR"])
     csr, label = "CSR_SYNOPSIS", "LABEL_SECTION"
     e3 = (root / "e3.pdf").read_bytes()
@@ -36,6 +36,12 @@ def test_private_pdf_citations(db):
         source.approved = True
         db.commit()
 
+
+
+def test_private_pdf_citations(db):
+    seed_sources(db)
+    root = Path(os.environ["EVAL_DIR"])
+    csr, label = "CSR_SYNOPSIS", "LABEL_SECTION"
     with TestClient(app) as client:
         def review(filename, kind, **options):
             result = client.post("/api/reviews", data={"document_type": kind, **options},

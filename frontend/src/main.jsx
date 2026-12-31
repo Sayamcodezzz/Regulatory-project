@@ -149,7 +149,7 @@ function App() {
           <small>{f.rule_id} {f.validation}{f.reference_template ? " · Reference: " + f.reference_template.name + ", page " + f.reference_template.page : ""}</small><p>{f.message}</p>
           {f.layout && <Layout layout={f.layout}/>}
           {f.ai_assessment && <p><strong>Optional AI interpretation:</strong> {f.ai_assessment.explanation}<br/><strong>Suggested reviewer action:</strong> {f.ai_assessment.recommendation}</p>}
-          {f.document_evidence?.map((ev, i) => <blockquote key={i}><strong>Document — page {ev.page}</strong><br/>{ev.content}</blockquote>)}
+          {f.document_evidence?.map((ev, i) => <blockquote key={i}><strong>Document — page {ev.page}{ev.extraction === "OCR" ? " · OCR (verify image)" : ""}</strong><br/>{ev.content}</blockquote>)}
           {f.guideline_evidence?.map((ev, i) => <blockquote key={i}><strong>{ev.title} v{ev.version} — page {ev.page}</strong><br/>{ev.content}</blockquote>)}
           <Decision finding={f} id={result.id} token={adminToken}/>
         </article>)}

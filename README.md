@@ -36,7 +36,7 @@ Cover letters use normalized first-page text rectangles from COVER WATER. The pr
 Save the full review ID to reopen the review. Use the administrator token to append a decision and reason without editing the evidence. Reopening a review also requires the token. Decisions are advisory and do not identify individual reviewers.
 
 ## Not implemented yet
-Authentication, organization isolation, full migrations, scanned PDF OCR, robust table extraction, automated correct regulatory applicability determination, reviewed regulatory rule catalogue, validation against human-labeled benchmark datasets, background worker queue, audit approval workflows, ten-principle governance enforcement, and production security.
+Authentication, organization isolation, full migrations, general OCR for clinical reports and labels, robust table extraction, automated correct regulatory applicability determination, reviewed regulatory rule catalogue, validation against human-labeled benchmark datasets, background worker queue, audit approval workflows, ten-principle governance enforcement, and production security.
 
 **Do not deploy publicly or upload confidential patient/clinical documents yet.** The developer administrator token is not a production authentication system.
 
@@ -72,3 +72,15 @@ Back up the old database and stop writes first. From the backend directory with 
 Run `PYTHONPATH=. pytest -q tests/local_pdf_eval.py` from backend with the full dependencies, a disposable empty TEST_DATABASE_URL ending in _test and EVAL_DIR pointing outside the repository. Use e3.pdf (49 pages), csr-a.pdf (20 pages), csr-b.pdf (9 pages), label.pdf (22 pages), letter.pdf (9 pages), and ocr1.txt through ocr7.txt for the seven label reference screenshots in filename order. Use UTF-8 OCR text. This opt-in test uses temporary source activation inside the rollback fixture. It does not call Gemini. Keep original reports and logs private.
 
 The metric counts the first cited PDF page for each of nine CSR fields per report, 17 selected label headings (including two absent headings), and nine advisory letter elements. A separate check scores the first ICH Annex I or FDA screenshot citation. Duplicate uploads count once. The letter is the layout reference itself, so this is a consistency check only. This small development set was used to tune the rules. Scores measure citation location, not clinical accuracy, regulatory compliance or performance on unseen documents.
+
+## Public PDF benchmark
+
+The optional benchmark in `backend/tests/public_pdf_eval.py` exercises document uploads with real BGE embeddings and PostgreSQL. It uses 17 new public documents. The source URLs, SHA-256 checksums, split assignments and expected first citation pages are in [public_cases.json](backend/tests/public_cases.json). No report PDFs are bundled.
+
+Use the same test database setup and ICH E3 and labeling reference files as the private evaluation. Download each public PDF from its manifest URL to a separate directory as `<id>.pdf` and set PUBLIC_PDF_DIR to that directory. For correspondence archives the test extracts the specified single company letter page before review. Install English Tesseract for the two image-only letters. From backend, run `PYTHONPATH=. pytest -q -s tests/public_pdf_eval.py` and inspect the printed scores and mismatched fields. A completed run alone does not establish accuracy.
+
+Each case checks one-based PDF pages in CSR rule order, PLR section order (1 through 17, using LBL-002), or advisory letter checklist order. A null target denotes an absent field or standalone heading. An empty review earns no credit. Layout similarity and wording accuracy are outside this metric. A correct page can contain an incorrect excerpt. The FDA screenshots are partial test references. Clinical and legal conclusions require separate expert validation.
+
+The first seven development documents guided the initial changes. The next seven were evaluated once before the second round of fixes. Use those original scores to assess generalization at that stage. The three final documents were reserved until after both rounds. Reusing any group to adjust rules makes subsequent scores regression results.
+
+The backend Docker image includes Tesseract. Automatic OCR is limited to image-only English letters of up to five pages, with a ten-second timeout per page. OCR excerpts are tagged for human verification. First-page geometry comparison requires selectable text.

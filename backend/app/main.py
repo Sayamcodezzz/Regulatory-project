@@ -14,6 +14,7 @@ from .rag import ingest
 from .embeddings import EmbeddingError, MODEL_ID, encode
 from .reviewer import review_document
 from .letter_template import evaluate_template
+from .ocr import read_scanned_letter
 
 DocumentType = Literal["CSR_SYNOPSIS", "LABEL_SECTION", "ADMINISTRATIVE_DOCUMENT"]
 MAX_BYTES=15*1024*1024
@@ -93,6 +94,12 @@ def approve(guideline_id:str,db:Session=Depends(get_db)):
 @app.post("/api/reviews")
 def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLOBAL"),label_format:Literal["PLR","LEGACY","UNKNOWN"]=Form("UNKNOWN"),selected_section:str=Form(""),letter_subtype:Literal["COMPANY_COVER_LETTER","FDA_APPROVAL_LETTER"]=Form("COMPANY_COVER_LETTER"),file:UploadFile=File(...),db:Session=Depends(get_db)):
     raw,pages=upload_pdf(file)
+    used_ocr = False
+    if document_type == "ADMINISTRATIVE_DOCUMENT" and not any(p.strip() for p in pages):
+        scanned = read_scanned_letter(raw)
+        if any(p.strip() for p in scanned):
+            pages = scanned
+            used_ocr = True
     if not any(p.strip() for p in pages):
         result={"status":"NOT_VERIFIABLE","guideline_ids":[],"findings":[],"warning":"No selectable text. OCR required."}
     else:
@@ -108,6 +115,11 @@ def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLOBAL"),
                 result=review_document(db,document_type,jurisdiction.strip().upper(),pages,label_format=label_format,selected_section=selected_section.strip())
         except EmbeddingError as e: raise HTTPException(503, str(e)) from e
         except Exception: raise HTTPException(503,"Review engine unavailable. No compliance conclusion produced.") from None
+    if used_ocr:
+        result["warning"] += " OCR transcription. Verify each excerpt against the image."
+        for finding in result["findings"]:
+            for evidence in finding["document_evidence"]:
+                evidence["extraction"] = "OCR"
     unreadable = [str(i) for i, page in enumerate(pages, 1) if not page.strip()]
     if unreadable and len(unreadable) < len(pages):
         result["warning"] += " No selectable text on pages " + ", ".join(unreadable) + ". Verify visually or use OCR."

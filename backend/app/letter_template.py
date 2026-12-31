@@ -21,7 +21,7 @@ def _find(pages: list[str], patterns: tuple[str, ...], *, last: bool = False):
             match = re.search(pattern, pages[index], re.I | re.M)
             if match:
                 excerpt = pages[index][max(0,match.start()-70):min(len(pages[index]),match.end()+120)]
-                return {"page": index+1, "excerpt": " ".join(excerpt.split())}
+                return {"page": index+1, "end": match.end(), "excerpt": " ".join(excerpt.split())}
     return None
 
 def evaluate_template(pages: list[str], subtype: str = "COMPANY_COVER_LETTER") -> dict:
@@ -35,9 +35,9 @@ def evaluate_template(pages: list[str], subtype: str = "COMPANY_COVER_LETTER") -
     is_fda = subtype == "FDA_APPROVAL_LETTER"
     checks = [
         ("TPL-001", "Document heading and application reference", "header",
-         (r"\b(?:NDA|BLA|IND|ANDA)\s*[#: -]?\s*\d{4,}", r"\b(?:subject|re|reference|application number)\s*:",)),
+         (r"\b(?:NDA|BLA|IND|ANDA)\s*(?:no\.?)?\s*[#: -]?\s*(?:\d{2,3}-\d{3}|\d{4,})", r"\b(?:subject|re|reference|application number)\s*:",)),
         ("TPL-002", "Recipient and organization", "recipient",
-         (r"(?m)^\s*(?:attention|attn|to)\s*:", r"\bdear\s+(?:dr\.?|mr\.?|ms\.?|mrs\.?)\s+\w+", r"\b(?:regulatory affairs|department)\b")),
+         (r"(?m)^\s*(?:attention|attn|to)\s*:", r"\bdear\s+(?:dr\.?|mr\.?|ms\.?|mrs\.?)\s+\w+", r"\b(?:food and drug administration|regulatory affairs|department)\b")),
         ("TPL-003", "Formal salutation", "salutation",
          (r"\bdear\s+[^\n:]{2,80}:", r"\bto whom it may concern\b")),
         ("TPL-004", "Application/product reference in letter body", "body",
@@ -46,20 +46,28 @@ def evaluate_template(pages: list[str], subtype: str = "COMPANY_COVER_LETTER") -
         ("TPL-005", "Clear purpose and substantive content", "section_headings",
          (r"\b(?:purpose of (?:the )?(?:submission|letter)|submission summary|enclosed|request for|approval and labeling)\b",
           r"\b(?:approval\s*&\s*labeling|content of labeling|reporting requirements)\b") if is_fda else
-         (r"\b(?:purpose of (?:the )?(?:submission|letter)|submission summary|we (?:submit|are submitting|request)|please find enclosed|enclosed)\b",)),
+         (r"\b(?:purpose of (?:the )?(?:submission|letter)|submission summary|is submitting|we (?:submit|are submitting|request)|please find enclosed|enclosed)\b",)),
         ("TPL-006", "Closing", "closing",
          (r"\b(?:sincerely|respectfully|kind regards|best regards|yours faithfully)\s*,?",)),
         ("TPL-007", "Signatory information", "signature",
          (r"\b(?:director|manager|officer|authorized signatory|regulatory affairs|signature)\b",)),
         ("TPL-008", "Attachments or enclosures, if applicable", "enclosures",
-         (r"\b(?:enclosures?|attachments?)\s*:",)),
+         (r"^[ \t]*(?:(?:enclosure|attachment)(?:s|\(s\))?|enc\.)(?:[ \t]*:|[ \t]*$)",)),
     ]
     if is_fda:
         checks.append(("TPL-009", "FDA-issued reference and page identification", "footer",
                        (r"\breference id\s*:", r"\bU\.S\. Food and Drug Administration\b")))
     findings=[]
+    closing = None
     for rule_id, label, ref_part, patterns in checks:
-        evidence = _find(pages, patterns, last=ref_part in ("closing","signature","enclosures","footer"))
+        search_pages = pages
+        if ref_part == "signature" and closing:
+            # A recipient or point of contact may also have a regulatory title.
+            i = closing["page"] - 1
+            search_pages = [""] * i + [pages[i][closing["end"]:]] + pages[i+1:]
+        evidence = _find(search_pages, patterns, last=ref_part in ("closing","signature","enclosures","footer"))
+        if ref_part == "closing":
+            closing = evidence
         findings.append({
             "rule_id":rule_id, "section":label,
             "status":"NEEDS_HUMAN_REVIEW" if evidence else "NOT_VERIFIABLE",

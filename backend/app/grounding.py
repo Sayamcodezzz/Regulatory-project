@@ -41,25 +41,51 @@ _BODY = re.compile(r"(?im)^[ \t]*full prescribing information[ \t]*$")
 _NEXT = re.compile(r"(?m)^[ \t]*\d{1,2}[ \t]+[A-Z][A-Z /,&-]{3,}[ \t]*$")
 
 
+def without_outline(page):
+    """Drop dense runs of consecutive numbered titles, preserving adjacent body text."""
+    items = list(re.finditer(r"(?m)^[ \t]*(\d{1,2})[.)][ \t]*(?:\n[ \t]*)?[A-Za-z][^\n]{1,125}$", page))
+    if len(items) < 4:
+        return page
+    start = 0
+    end = 0
+    keep = []
+    for i in range(1, len(items) + 1):
+        prev = items[i-1]
+        if (i < len(items) and int(items[i][1]) == int(prev[1]) + 1
+                and not page[prev.end():items[i].start()].strip()):
+            continue
+        if i - start >= 4:
+            keep.append(page[end:items[start].start()])
+            end = prev.end()
+        start = i
+    return "\n".join(keep + [page[end:]])
+
+
 def check_text(pages, patterns, *, label=False, plr=False):
     """Prefer explicit fields over prose, cross-references and table-of-contents entries."""
+    if not label:
+        pages = [without_outline(page) for page in pages]
     phrase = "(?:" + "|".join(patterns) + ")"
     if label:
         # A table column can repeat a heading verbatim. Full numbered labels
         # need a section number; standalone excerpts may have no numbering.
         require_number = plr and any(_BODY.search(p) for p in pages) and any(_NEXT.search(p) for p in pages)
-        prefix = r"(?:\d+(?:\.\d+)*[.)]?[ \t]+)"
+        prefix = r"(?:\d+(?:\.\d+)*[.)]?[ \t]*(?:\n[ \t]*)?)"
         if not require_number:
             prefix += "?"
         heading = re.compile(r"(?im)^[ \t]*" + prefix + phrase +
                              r"[ \t]*(?::[ \t]*|(?=$))")
     else:
         heading = re.compile(
-            r"(?im)^[ \t]*(?:\d+(?:\.\d+)*[.)]?[ \t]+)?(?:name of |study |primary |secondary |overall |objectives?, endpoints?, and )?"
+            r"(?im)^[ \t]*(?:\d+(?:\.\d+)*[.)]?[ \t]+)?(?:name of |(?:primary and secondary )?study |primary |secondary |overall |objectives?, endpoints?, and )?"
             + phrase + r"(?:/company)?(?:[ \t]*\([^)\n]{1,65}\))?"
-            r"(?:,[ \t]*endpoints?,?[ \t]+and[ \t]+statistical methods)?[ \t]*(?::[ \t]*|(?=$))")
+            r"(?: and endpoints)?(?:,[ \t]*endpoints?,?[ \t]+and[ \t]+statistical methods)?[ \t]*(?::[ \t]*|(?=$))")
+    # Contents can span multiple pages. Begin at the body marker when present.
+    start = next((i for i, p in enumerate(pages, 1) if _BODY.search(p)), 1) if label else 1
     candidates = []
     for number, page in enumerate(pages, 1):
+        if number < start:
+            continue
         if label and _FRONT.search(page):
             body = _BODY.search(page)
             if not body:
@@ -71,6 +97,8 @@ def check_text(pages, patterns, *, label=False, plr=False):
                 tail = _NEXT.split(tail, maxsplit=1)[0]
             lines = [line.strip(" \t•\uf0b7-") for line in tail.splitlines()]
             value = next((line for line in lines if line), "")
+            if value.lower() in ("planned:", "analysed:", "analyzed:", "enrolled:"):
+                value = next((line for line in lines[lines.index(value)+1:] if line), "")
             another_field = any(re.match(p + r"\s*:", value, re.I)
                                 for rule in CSR_RULES for p in rule.patterns)
             populated = bool(re.search(r"\w", value) and not _PLACEHOLDER.fullmatch(value)
