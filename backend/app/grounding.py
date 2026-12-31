@@ -7,12 +7,17 @@ from .rules import CSR_RULES
 def patterns_for(code, section):
     if code.startswith("CSR-"):
         return next(rule.patterns for rule in CSR_RULES if rule.code == code)
-    words = section[:100].split()
+    name = re.sub(r"^\d+(?:\.\d+)*[.)]?\s+(?=\S)", "", section.strip())
+    words = name[:100].split()
     return (r"(?<!\w)" + r"\s+".join(map(re.escape, words)) + r"(?!\w)",)
 
 
 def matches(text, patterns):
     return any(re.search(p, text, re.I) for p in patterns)
+
+
+def numbered_heading(text, patterns):
+    return any(re.search(r"(?<![\d.])\d{1,2}\s+" + pattern, text, re.I) for pattern in patterns)
 
 
 def applicable(hit, code, patterns, label_format):
@@ -30,20 +35,57 @@ def applicable(hit, code, patterns, label_format):
     return matches(text, patterns)
 
 
-def check_text(pages, patterns):
-    """Check all pages for a populated field, keeping a literal page excerpt."""
-    partial = []
+_PLACEHOLDER = re.compile(r"(?:TBD|TODO|N/?A|pending|not provided|to be determined)[. ]*", re.I)
+_FRONT = re.compile(r"(?im)^[ \t]*(?:highlights of prescribing information|full prescribing information\s*:\s*contents)")
+_BODY = re.compile(r"(?im)^[ \t]*full prescribing information[ \t]*$")
+_NEXT = re.compile(r"(?m)^[ \t]*\d{1,2}[ \t]+[A-Z][A-Z /,&-]{3,}[ \t]*$")
+
+
+def check_text(pages, patterns, *, label=False, plr=False):
+    """Prefer explicit fields over prose, cross-references and table-of-contents entries."""
+    phrase = "(?:" + "|".join(patterns) + ")"
+    if label:
+        # A table column can repeat a heading verbatim. Full numbered labels
+        # need a section number; standalone excerpts may have no numbering.
+        require_number = plr and any(_BODY.search(p) for p in pages) and any(_NEXT.search(p) for p in pages)
+        prefix = r"(?:\d+(?:\.\d+)*[.)]?[ \t]+)"
+        if not require_number:
+            prefix += "?"
+        heading = re.compile(r"(?im)^[ \t]*" + prefix + phrase +
+                             r"[ \t]*(?::[ \t]*|(?=$))")
+    else:
+        heading = re.compile(
+            r"(?im)^[ \t]*(?:\d+(?:\.\d+)*[.)]?[ \t]+)?(?:name of |study |primary |secondary |overall |objectives?, endpoints?, and )?"
+            + phrase + r"(?:/company)?(?:[ \t]*\([^)\n]{1,65}\))?"
+            r"(?:,[ \t]*endpoints?,?[ \t]+and[ \t]+statistical methods)?[ \t]*(?::[ \t]*|(?=$))")
+    candidates = []
     for number, page in enumerate(pages, 1):
-        for match in re.finditer("|".join(patterns), page, re.I):
-            tail = page[match.end():match.end()+220].lstrip(" \t:.-")
-            value = tail.split("\n", 1)[0].strip()
-            excerpt = page[max(0, match.start()-55):match.end()+220]
-            evidence = [{"page": number, "content": excerpt}]
-            if value and re.search(r"\w", value) and not re.fullmatch(
-                    r"(?:TBD|TODO|N/?A|pending|not provided|to be determined)[. ]*", value, re.I):
-                return "TEXT_LOCATED", evidence, "Matching text has same-line content. Verify its meaning and completeness."
-            if not partial:
-                partial = evidence
-    if partial:
-        return "CHECK_VALUE", partial, "Check for an empty field, placeholder or content on the next line."
-    return "NO_TEXT_MATCH", [], "No matching wording in selectable text. Check alternative wording and scanned pages."
+        if label and _FRONT.search(page):
+            body = _BODY.search(page)
+            if not body:
+                continue
+            page = page[body.end():]
+        for m in heading.finditer(page):
+            tail = page[m.end():m.end()+450]
+            if label:
+                tail = _NEXT.split(tail, maxsplit=1)[0]
+            lines = [line.strip(" \t•\uf0b7-") for line in tail.splitlines()]
+            value = next((line for line in lines if line), "")
+            another_field = any(re.match(p + r"\s*:", value, re.I)
+                                for rule in CSR_RULES for p in rule.patterns)
+            populated = bool(re.search(r"\w", value) and not _PLACEHOLDER.fullmatch(value)
+                             and not another_field and not value.endswith(":"))
+            candidates.append((populated, number, (m.group() + tail).strip()))
+    if candidates:
+        populated, number, content = max(candidates, key=lambda c: c[0])
+        evidence = [{"page": number, "content": content}]
+        if populated:
+            return "TEXT_LOCATED", evidence, "Heading and nearby text located. Verify the content against the source."
+        return "CHECK_VALUE", evidence, "Check the heading for an empty field, placeholder or page break."
+    if not label:
+        for number, page in enumerate(pages, 1):
+            match = re.search(phrase, page, re.I)
+            if match:
+                excerpt = page[max(0, match.start()-65):match.end()+250]
+                return "CHECK_VALUE", [{"page": number, "content": excerpt}], "Mention only. Verify the actual field."
+    return "NO_TEXT_MATCH", [], "No matching heading located. Check alternate wording and image-only pages."

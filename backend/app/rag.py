@@ -91,11 +91,17 @@ def retrieve_guidelines(session: Session, document_type: str, jurisdiction: str,
         return []
     vector = encode([query])[0]
     distance = GuidelineChunk.embedding.cosine_distance(vector)
+    # Keep synopsis forms in the candidate set even when narrative paragraphs
+    # have higher semantic similarity to the question.
+    synopsis = review_scope and document_type == "CSR_SYNOPSIS"
+    annex_pattern = r"annex (i|1)( cont[.]?)? name of sponsor"
+    priority = GuidelineChunk.content.op("~*")(annex_pattern).desc()
+    ordering = [priority, distance] if synopsis else [distance]
     rows = session.execute(
         select(GuidelineChunk, Guideline, distance.label("distance"))
         .join(Guideline)
         .where(*scope)
-        .order_by(distance)
+        .order_by(*ordering, GuidelineChunk.id)
         .limit(max(limit * 5, 12))
     ).all()
     candidates = [(chunk, guideline, 1-float(dist)) for chunk, guideline, dist in rows
@@ -104,7 +110,9 @@ def retrieve_guidelines(session: Session, document_type: str, jurisdiction: str,
         (0.8 * sim + 0.2 * token_overlap(query, c.content), c, g)
         for c, g, sim in candidates
     ]
-    scored.sort(key=lambda row: row[0], reverse=True)
+    scored.sort(key=lambda row: (
+        synopsis and bool(re.search(annex_pattern, row[1].content, re.I)), row[0]
+    ), reverse=True)
     return [{
         "chunk_id": c.id, "guideline_id": g.id, "title": g.title,
         "authority": g.authority, "source_sha256": g.source_sha256, "version": g.version, "page": c.page, "section": c.section,

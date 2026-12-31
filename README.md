@@ -66,3 +66,9 @@ Run `docker compose exec backend python -m app.embeddings` to download or check 
 ### Optional legacy SQLite import
 
 Back up the old database and stop writes first. From the backend directory with dependencies installed, point DATABASE_URL at a dedicated empty PostgreSQL target. Run `python -m app.import_sqlite /path/to/regulacheck-dev.db` for a read-only source check. This initializes the target schema and rolls back inserted rows. Repeat with `--apply` to commit the import. The importer accepts the previous schema with or without the decision table. It preserves review IDs, regenerates decision IDs in order, and rejects occupied targets or invalid vectors. Only import trusted legacy databases built with the same BGE model.
+
+## Private PDF evaluation
+
+Run `PYTHONPATH=. pytest -q tests/local_pdf_eval.py` from backend with the full dependencies, a disposable empty TEST_DATABASE_URL ending in _test and EVAL_DIR pointing outside the repository. Use e3.pdf (49 pages), csr-a.pdf (20 pages), csr-b.pdf (9 pages), label.pdf (22 pages), letter.pdf (9 pages), and ocr1.txt through ocr7.txt for the seven label reference screenshots in filename order. Use UTF-8 OCR text. This opt-in test uses temporary source activation inside the rollback fixture. It does not call Gemini. Keep original reports and logs private.
+
+The metric counts the first cited PDF page for each of nine CSR fields per report, 17 selected label headings (including two absent headings), and nine advisory letter elements. A separate check scores the first ICH Annex I or FDA screenshot citation. Duplicate uploads count once. The letter is the layout reference itself, so this is a consistency check only. This small development set was used to tune the rules. Scores measure citation location, not clinical accuracy, regulatory compliance or performance on unseen documents.

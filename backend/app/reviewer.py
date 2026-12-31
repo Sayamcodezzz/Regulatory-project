@@ -2,9 +2,9 @@
 import json
 import os
 
-from .rag import chunk_pages, retrieve_guidelines, rank_document_evidence
+from .rag import retrieve_guidelines
 from .rules import CSR_RULES
-from .grounding import applicable, check_text, patterns_for, matches
+from .grounding import applicable, check_text, patterns_for, matches, numbered_heading
 
 CSR_QUERIES = [
     {"id": rule.code, "name": rule.label,
@@ -91,14 +91,18 @@ def review_document(session, document_type: str, jurisdiction: str, pages: list[
         return {"status": "NOT_VERIFIABLE", "findings": [], "guideline_ids": [],
                 "warning": "Administrative document subtype and verified guidelines are not yet configured."}
 
-    pieces = chunk_pages(pages)
+    is_label = document_type == "LABEL_SECTION"
     findings = []
     guideline_ids = set()
     for item in questions:
         patterns = patterns_for(item["id"], selected_section)
         candidates = retrieve_guidelines(session, document_type, jurisdiction, item["query"],
                                          limit=20, review_scope=True)
-        hits = [h for h in candidates if applicable(h, item["id"], patterns, label_format)][:2]
+        hits = [h for h in candidates if applicable(h, item["id"], patterns, label_format)]
+        if item["id"] in ("LBL-002", "LBL-003") and label_format == "PLR":
+            hits.sort(key=lambda h: (numbered_heading(h["content"], patterns),
+                                     matches(h["content"], patterns)), reverse=True)
+        hits = hits[:2]
         guideline_ids.update(g["guideline_id"] for g in hits)
         if not hits:
             findings.append({
@@ -108,12 +112,12 @@ def review_document(session, document_type: str, jurisdiction: str, pages: list[
                 "human_review_required": True,
             })
             continue
-        validation, evidence, message = check_text(pages, patterns)
+        validation, evidence, message = check_text(pages, patterns, label=is_label, plr=label_format == "PLR")
+        if item["id"] == "LBL-002":
+            message += " A heading list alone cannot establish section-specific adequacy."
         assessment = None
         try:
             if validation == "TEXT_LOCATED":
-                relevant = [piece for piece in pieces if matches(piece["content"], patterns)]
-                evidence.extend(rank_document_evidence(item["query"], relevant, limit=1))
                 assessment = optional_llm_assessment(item["query"], hits, evidence)
         except Exception:
             message += " Optional AI interpretation was unavailable; evidence-only result retained."

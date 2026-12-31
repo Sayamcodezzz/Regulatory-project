@@ -1,0 +1,67 @@
+import fitz
+from fastapi.testclient import TestClient
+
+from app.grounding import check_text, patterns_for
+from app.main import app
+from app import rag
+
+
+def test_general_conclusions_before_prose_and_subgroup_mentions():
+    pages = ["No firm conclusions can be drawn.", "Efficacy conclusions: Pending",
+             "Conclusions\nThe trial stopped early."]
+    status, evidence, _ = check_text(pages, patterns_for("CSR-008", ""))
+    assert status == "TEXT_LOCATED"
+    assert evidence[0]["page"] == 3
+
+
+def test_explicit_participant_field_and_next_line():
+    pages = ["Participants were enrolled.", "Number of patients (planned and analysed):\nPlanned: 150"]
+    status, evidence, _ = check_text(pages, patterns_for("CSR-005", ""))
+    assert status == "TEXT_LOCATED"
+    assert evidence[0]["page"] == 2
+
+
+def test_empty_field_does_not_use_next_field_as_value():
+    assert check_text(["Objectives:\nMethodology: Example"], patterns_for("CSR-003", ""))[0] == "CHECK_VALUE"
+
+
+def test_numbered_label_ignores_index_mentions_and_table_columns():
+    pages = ["HIGHLIGHTS OF PRESCRIBING INFORMATION\nADVERSE REACTIONS\nCommon events",
+             "FULL PRESCRIBING INFORMATION: CONTENTS*\n6 ADVERSE REACTIONS",
+             "FULL PRESCRIBING INFORMATION\n4 CONTRAINDICATIONS\nSee Adverse Reactions (6).",
+             "Adverse Reactions\nTreatment group"]
+    patterns = patterns_for("LBL-002", "6 Adverse Reactions")
+    assert check_text(pages, patterns, label=True, plr=True)[0] == "NO_TEXT_MATCH"
+    pages.append("6 ADVERSE REACTIONS\n6.1 Clinical trial experience\n7 DRUG INTERACTIONS\nOther text")
+    status, evidence, _ = check_text(pages, patterns, label=True, plr=True)
+    assert status == "TEXT_LOCATED"
+    assert evidence[0]["page"] == 5
+    assert "Other text" not in evidence[0]["content"]
+
+
+def test_standalone_label_excerpt_remains_supported():
+    candidate = check_text(["Warnings and Precautions: Monitoring"],
+                           patterns_for("LBL-002", "Warnings and Precautions"), label=True, plr=True)
+    assert candidate[0] == "TEXT_LOCATED"
+
+
+def test_annex_priority_over_table_of_contents(db, monkeypatch):
+    monkeypatch.setattr(rag, "encode", lambda texts: [[1.] + [0.]*383 for _ in texts])
+    source = rag.ingest(db, title="ICH E3", authority="ICH", jurisdiction="GLOBAL",
+                        document_type="CSR_SYNOPSIS", version="test", raw=b"fixture",
+                        pages=["Table of contents: study objectives",
+                               "Annex I Name of Sponsor/Company: Objectives:"])
+    source.approved = True
+    db.commit()
+    hits = rag.retrieve_guidelines(db, "CSR_SYNOPSIS", "GLOBAL", "study objectives", review_scope=True)
+    assert hits[0]["page"] == 2
+
+
+def test_partial_scan_warns_without_rejecting_whole_letter():
+    with fitz.open() as doc, TestClient(app) as client:
+        doc.new_page().insert_text((40,40), "Dear Reviewer:")
+        doc.new_page()
+        result = client.post("/api/reviews", data={"document_type":"ADMINISTRATIVE_DOCUMENT"},
+                             files={"file":("example.pdf", doc.tobytes())}).json()
+        assert "pages 2" in result["warning"]
+        assert result["findings"]
