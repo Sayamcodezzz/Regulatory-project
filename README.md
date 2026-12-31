@@ -5,7 +5,7 @@ This project is a **preliminary, human-reviewed regulatory evidence-search syste
 ## Three isolated document types
 - CSR synopsis: ICH E3 (Step 4, 30 November 1995), Section 2 and Annex I, after source ingestion and activation.
 - Selected label section: US FDA 21 CFR 201.56/201.57 or 201.80, as applicable; the user supplied excerpts, not a complete source. Choose PLR or legacy and a specific section.
-- Cover letter or administrative summary: awaiting governing requirements and subtype specification. FDA-issued approval letters are **not** applicant cover letters.
+- Cover letter or administrative summary: **reference-template review**, not regulation-driven RAG. The supplied FDA-issued NDA approval letter is a *style example*, distinct from an applicant's cover letter; choose the correct subtype. [Template specification](docs/COVER_LETTER_TEMPLATE.md).
 
 ## Built RAG components
 - PostgreSQL/pgvector persistence for guidelines, text chunks, embeddings and preliminary reviews.
@@ -13,6 +13,7 @@ This project is a **preliminary, human-reviewed regulatory evidence-search syste
 - Sentence-transformers BGE-small-en-v1.5 embeddings, cosine similarity + keyword overlap retrieval.
 - Hard retrieval filters: category, jurisdiction and approved source.
 - Preliminary retrieval questions for CSR and scoped FDA labeling sections.
+- Separate reference-layout heuristics for company cover letters and FDA-issued approval letters, using the supplied nine-page example as a nonbinding visual reference.
 - Optional Gemini interpretation, restricted to human-review and unverifiable statuses.
 - React interface for uploading reports, indexing guideline PDFs and viewing paired page evidence.
 - Automated API/retrieval tests and GitHub Actions CI.

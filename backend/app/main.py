@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from .db import Guideline, Review, get_db, init_db
 from .rag import ingest
 from .reviewer import review_document
+from .letter_template import evaluate_template
 
 DocumentType = Literal["CSR_SYNOPSIS", "LABEL_SECTION", "ADMINISTRATIVE_DOCUMENT"]
 MAX_BYTES=15*1024*1024
@@ -73,16 +74,20 @@ def approve(guideline_id:str,db:Session=Depends(get_db)):
     return {"id":g.id,"approved":True,"warning":"Prototype activation only; document regulatory-expert signoff externally."}
 
 @app.post("/api/reviews")
-async def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLOBAL"),label_format:Literal["PLR","LEGACY","UNKNOWN"]=Form("UNKNOWN"),selected_section:str=Form(""),file:UploadFile=File(...),db:Session=Depends(get_db)):
+async def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLOBAL"),label_format:Literal["PLR","LEGACY","UNKNOWN"]=Form("UNKNOWN"),selected_section:str=Form(""),letter_subtype:Literal["COMPANY_COVER_LETTER","FDA_APPROVAL_LETTER"]=Form("COMPANY_COVER_LETTER"),file:UploadFile=File(...),db:Session=Depends(get_db)):
     raw,pages=await upload_pdf(file)
     if not any(p.strip() for p in pages):
         result={"status":"NOT_VERIFIABLE","guideline_ids":[],"findings":[],"warning":"No selectable text. OCR required."}
     else:
-        try: result=review_document(db,document_type,jurisdiction.strip().upper(),pages,label_format=label_format,selected_section=selected_section.strip())
+        try:
+            if document_type == "ADMINISTRATIVE_DOCUMENT":
+                result=evaluate_template(pages,subtype=letter_subtype)
+            else:
+                result=review_document(db,document_type,jurisdiction.strip().upper(),pages,label_format=label_format,selected_section=selected_section.strip())
         except Exception: raise HTTPException(503,"Review engine unavailable. No compliance conclusion produced.") from None
     saved=Review(document_type=document_type,filename=file.filename[:255],file_sha256=hashlib.sha256(raw).hexdigest(),page_count=len(pages),guideline_ids=result["guideline_ids"],status=result["status"],findings=result["findings"])
     db.add(saved);db.commit()
-    return {"id":saved.id,"document_type":document_type,"page_count":len(pages),"review_status":result["status"],"guideline_status":"SCOPED_APPROVED_SOURCES" if result["guideline_ids"] else "MISSING_OR_NOT_RETRIEVED","findings":result["findings"],"warning":result["warning"]}
+    return {"id":saved.id,"document_type":document_type,"page_count":len(pages),"review_status":result["status"],"guideline_status":"REFERENCE_TEMPLATE_ONLY" if document_type == "ADMINISTRATIVE_DOCUMENT" else ("SCOPED_APPROVED_SOURCES" if result["guideline_ids"] else "MISSING_OR_NOT_RETRIEVED"),"findings":result["findings"],"warning":result["warning"],"review_method":result.get("review_method","REGULATORY_RAG"),"template_name":result.get("template_name")}
 
 @app.get("/api/reviews/{review_id}")
 def get_review(review_id:str,db:Session=Depends(get_db)):

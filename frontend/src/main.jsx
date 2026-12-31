@@ -13,6 +13,7 @@ function App() {
   const [jurisdiction, setJurisdiction] = useState("GLOBAL");
   const [labelFormat, setLabelFormat] = useState("UNKNOWN");
   const [selectedSection, setSelectedSection] = useState("");
+  const [letterSubtype, setLetterSubtype] = useState("COMPANY_COVER_LETTER");
   const [file, setFile] = useState(null);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
@@ -42,6 +43,7 @@ function App() {
     form.append("jurisdiction", jurisdiction);
     form.append("label_format", labelFormat);
     form.append("selected_section", selectedSection);
+    form.append("letter_subtype", letterSubtype);
     form.append("file", file);
     try {
       const r = await fetch("/api/reviews", { method: "POST", body: form });
@@ -97,6 +99,14 @@ function App() {
           <input id="section" placeholder="e.g., Warnings and Precautions" value={selectedSection} onChange={e => setSelectedSection(e.target.value)} />
           <p className="hint">Establish the applicable regulation before choosing a format. A selected section must not be assessed as an entire label.</p>
         </>}
+        {type === "ADMINISTRATIVE_DOCUMENT" && <>
+          <label htmlFor="letterSubtype">Letter type</label>
+          <select id="letterSubtype" value={letterSubtype} onChange={e => setLetterSubtype(e.target.value)}>
+            <option value="COMPANY_COVER_LETTER">Company cover letter (adapt reference layout)</option>
+            <option value="FDA_APPROVAL_LETTER">FDA-issued approval letter (reference-style comparison)</option>
+          </select>
+          <p className="hint">The provided COVER WATER example is an FDA approval letter, not an applicant's cover letter. Layout checks are advisory, not legal requirements.</p>
+        </>}
         <label htmlFor="pdf">PDF document</label>
         <input id="pdf" type="file" accept=".pdf,application/pdf" onChange={e => setFile(e.target.files?.[0] || null)} required/>
         <button disabled={!file || busy}>{busy ? "Retrieving supporting passages…" : "Start preliminary RAG review"}</button>
@@ -104,11 +114,11 @@ function App() {
       {error && <section className="error" role="alert">{error}</section>}
       {result && <section className="panel results" aria-live="polite">
         <h3>Review {result.id?.slice(0, 8)}</h3>
-        <div className="meta">Pages: {result.page_count} · Review: {result.review_status} · Source status: {result.guideline_status}</div>
+        <div className="meta">Pages: {result.page_count} · Review: {result.review_status} · Source status: {result.guideline_status}{result.review_method === "REFERENCE_TEMPLATE" ? " · Template comparison" : ""}</div>
         <p className="warning">{result.warning}</p>
         {result.findings.map(f => <article className="finding" key={f.rule_id}>
           <div className="findingtop"><strong>{f.section}</strong><span className={f.status === "NEEDS_HUMAN_REVIEW" ? "present" : "missing"}>{f.status}</span></div>
-          <small>{f.rule_id}</small><p>{f.message}</p>
+          <small>{f.rule_id}{f.reference_template ? " · Reference: " + f.reference_template.name + ", page " + f.reference_template.page : ""}</small><p>{f.message}</p>
           {f.ai_assessment && <p><strong>Optional AI interpretation:</strong> {f.ai_assessment.explanation}<br/><strong>Suggested reviewer action:</strong> {f.ai_assessment.recommendation}</p>}
           {f.document_evidence?.map((ev, i) => <blockquote key={i}><strong>Document — page {ev.page}</strong><br/>{ev.content}</blockquote>)}
           {f.guideline_evidence?.map((ev, i) => <blockquote key={i}><strong>{ev.title} v{ev.version} — page {ev.page}</strong><br/>{ev.content}</blockquote>)}
