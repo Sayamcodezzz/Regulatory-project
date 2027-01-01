@@ -56,3 +56,57 @@ def numerical_checks(text):
             r"\b(?:proves?|proved|establishes?)\b.{0,80}\b(?:causation|causes?|caused|causal)\b", text, re.I
     ) and not re.search(r"\b(?:not|cannot|never)\b", text, re.I):
         yield "CAUSAL_CLAIM", "Check the causal interpretation against the study design and confounding controls."
+
+
+def precision(value):
+    return Decimal("0.5").scaleb(Decimal(value).as_tuple().exponent)
+
+
+def statistical_checks(text):
+    """Reconcile single unadjusted summaries, allowing rounding on both sides."""
+    from math import erfc, sqrt
+
+    if re.search(r"\b(?:adjusted|weighted|clustered|paired|bootstrap|robust|multiplicity|model.based|one.sided)\b", text, re.I):
+        return
+    fields = re.findall(rf"\b(n|SD|SEM?|z)\s*=\s*([-+]?{VALUE})(?![\deE%]|,\d|\.\d)", text, re.I)
+    data = {key.upper(): value for key, value in fields}
+    if len(data) != len(fields):
+        return
+    if {"N", "SD"} <= data.keys() and len({"SE", "SEM"} & data.keys()) == 1:
+        n, sd, se = (Decimal(data["N"]), Decimal(data["SD"]), Decimal(data.get("SEM", data.get("SE"))))
+        if n > 1 and n == int(n) and min(sd, se) >= 0:
+            expected = sd / n.sqrt()
+            if abs(expected-se) > precision(se) + precision(sd)/n.sqrt():
+                yield "MEAN_SE_CONFLICT", (
+                    f"SD / sqrt(n) gives {expected:.5g} versus SE {se}. "
+                    "Confirm this is the ordinary standard error of the same sample mean.")
+    ps = list(P.finditer(text))
+    if "Z" in data and re.search(r"\btwo[- ]sided\b", text, re.I) and len(ps) == 1 and ps[0][1] == "=":
+        z, p = Decimal(data["Z"]), Decimal(ps[0][2])
+        if 0 <= p <= 1:
+            lower = erfc(float(abs(z)+precision(z))/sqrt(2))
+            upper = erfc(float(max(0, abs(z)-precision(z)))/sqrt(2))
+            if lower > float(p+precision(p)) or upper < float(p-precision(p)):
+                yield "Z_P_CONFLICT", (
+                    f"Two-sided normal approximation for z = {z} gives p near "
+                    f"{erfc(float(abs(z))/sqrt(2)):.5g}, outside rounding for {p}. "
+                    "Verify the test and any correction.")
+
+
+EVENT_TOTAL = re.compile(r"\b(?:all|total of) (\d{1,7}) (?:adverse )?events?\b", re.I)
+INTENSITY = re.compile(
+    r"\b(mild|moderate|severe|life-threatening|fatal) intensity in "
+    r"(\d{1,7}) vs\.? (\d{1,7}) events?\b", re.I)
+
+
+def intensity_checks(text):
+    totals = EVENT_TOTAL.findall(text)
+    groups = INTENSITY.findall(text)
+    if len(totals) != 1 or len({g[0].lower() for g in groups}) != len(groups) or len(groups) < 2:
+        return
+    count = sum(int(left)+int(right) for _, left, right in groups)
+    if count > int(totals[0]):
+        breakdown = " + ".join(f"({a} + {b})" for _, a, b in groups)
+        yield "EVENT_INTENSITY_CONFLICT", (
+            f"Intensity counts {breakdown} = {count} exceed the stated {totals[0]} events. "
+            "Verify whether each event was counted once and whether the groups overlap.")

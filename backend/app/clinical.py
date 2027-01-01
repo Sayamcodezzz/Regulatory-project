@@ -7,7 +7,9 @@ import re
 from . import rag, inference
 from .embeddings import EmbeddingError
 from .grounding import check_text, patterns_for
-from .numerical import COUNT, VALUE, numerical_checks
+from .numerical import COUNT, VALUE, numerical_checks, statistical_checks, intensity_checks
+from .tables import table_cells
+from .concepts import implications
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,11 @@ TOTAL = re.compile(rf"\b(?P<num>{COUNT}) (?P<group>patients|participants|subject
                    r"(?P<stage>randomi[sz]ed|randomly assigned|enrolled|screened|treated)\b", re.I)
 EVENT = re.compile(r"\b(?:serious adverse events?|deaths?|fatalit(?:y|ies))\b", re.I)
 DIVISOR = {"µg": 1, "mcg": 1, "mg": 1000, "g": 1000000}
+STOP_DATE = re.compile(
+    r"\b(?:study|trial) was (?:prematurely )?(?:stopped|terminated|discontinued)"
+    r"(?: prematurely)?(?: as a whole)?(?: by the sponsor)? in "
+    r"(January|February|March|April|May|June|July|August|September|October|November|December) "
+    r"((?:19|20)\d{2})\b", re.I)
 LIMIT = 40
 
 
@@ -64,6 +71,8 @@ def claims(text, page, supporting):
         key = canonical(text[:start] + " predicate " + text[end:])
         return Claim(kind, key, value, text, page, supporting)
 
+    for match in STOP_DATE.finditer(text):
+        yield Claim("termination", "study termination month", f"{match[1].title()} {match[2]}", text, page, supporting)
     for kind, regex in PREDICATES:
         for m in regex.finditer(text):
             if kind == "endpoint" and not re.search(r"\b(?:end ?points?|outcomes?|objectives?)\b", text, re.I):
@@ -108,7 +117,7 @@ def selected_pages(pages, section, plr):
 def sentences(numbered):
     for page, raw in numbered:
         # Preserve page attribution. Avoid parsing a decimal as a sentence break.
-        for block in re.split(r"\n[ \t]*\n|(?<=[.!?;])\s+", raw):
+        for block in re.split(r"\n[ \t]*\n|(?<![vV][sS]\.)(?<=[.!?;])\s+", raw):
             clean = " ".join(block.split())
             for offset in range(0, len(clean), 650):
                 sentence = clean[offset:offset+650]
@@ -129,7 +138,7 @@ QUALIFIERS = re.compile(
 
 
 def comparable(a, b):
-    if a.kind in ("count", "dose", "safety") or len(a.text) > 400 or len(b.text) > 400:
+    if a.kind in ("count", "dose", "safety", "event", "definition") or len(a.text) > 400 or len(b.text) > 400:
         return False
     def qualifiers(c):
         return set(QUALIFIERS.findall(c.scope))
@@ -164,7 +173,7 @@ def compare(primary, support, warnings):
             return .8 * cosine + .2 * rag.token_overlap(c.text, x.text)
         ranked = sorted(((score(x), x) for x in candidates), key=lambda pair: pair[0], reverse=True)
         for rank, (similarity, other) in enumerate(ranked):
-            if similarity < .45 or c.text == other.text:
+            if (similarity < .45 and c.kind not in {"event", "definition", "termination"}) or c.text == other.text:
                 continue
             direct = compatible(c, other)
             if not direct:
@@ -191,23 +200,52 @@ def compare(primary, support, warnings):
             seen.add(key)
             numeric = c.kind in ("dose", "count")
             code = "VALUE_CONFLICT" if numeric else "CLAIM_CONFLICT" if other.supporting else "SEMANTIC_CONFLICT"
+            if c.kind == "termination":
+                code = "TERMINATION_DATE_CONFLICT"
+            elif c.kind == "event":
+                code = "IMPLICIT_EVENT_CONFLICT"
+            elif c.kind == "definition":
+                code = "TERM_CONFLICT"
             if not direct:
                 code = "POSSIBLE_CONTRADICTION"
             values = f" ({c.value} vs {other.value})" if numeric else ""
             message = (f"The retrieved passages may disagree on {c.kind}{values}. "
                        "Check the population, timing, product and source version before acting.")
+            if c.kind == "termination":
+                message = (f"Study termination dates differ ({c.value} and {other.value}). "
+                           "Check whether the dates refer to the same study and milestone.")
+            elif c.kind == "definition":
+                message = f"{c.scope} has competing expansions ({c.value} and {other.value}). Verify local definitions."
+            elif c.kind == "event":
+                message = f"Possible zero versus nonzero event conflict for {c.scope}. Verify time windows and denominators."
             yield code, message, c, other, round(similarity, 4)
             break
 
 
-def assess(pages, document_type, *, section="", label_format="UNKNOWN", support=None):
+def assess(pages, document_type, *, section="", label_format="UNKNOWN", support=None, raw=None):
     numbered = list(enumerate(pages, 1))
     if document_type == "LABEL_SECTION":
         numbered = selected_pages(pages, section, label_format == "PLR") if section else []
     issues, primary, refs = [], [], []
     seen = set()
-    for page, text in sentences(numbered):
-        for code, message in numerical_checks(text):
+    warnings, cells = [], []
+    if raw:
+        try:
+            from itertools import islice
+            cells = list(islice(table_cells(raw, numbered), 5001))
+            if len(cells) > 5000:
+                warnings.append("Table cell limit reached.")
+                cells = cells[:5000]
+            warnings.append(f"Checked {len(cells)} aligned n (%) cells. Verify other tables and denominator assumptions manually.")
+        except (RuntimeError, ValueError, IndexError):
+            warnings.append("Table extraction unavailable. Verify tables manually.")
+        for cell in cells:
+            message = cell.conflict()
+            if message and len(issues) < LIMIT:
+                issues.append(("TABLE_PERCENT_CONFLICT", message, [cell.evidence()], [], None))
+    passages, sources = list(sentences(numbered)), []
+    for page, text in passages:
+        for code, message in (*numerical_checks(text), *statistical_checks(text), *intensity_checks(text)):
             if (code, page, text, message) not in seen and len(issues) < LIMIT:
                 seen.add((code, page, text, message))
                 issues.append((code, message, [{"page":page, "content":text}], [], None))
@@ -216,9 +254,11 @@ def assess(pages, document_type, *, section="", label_format="UNKNOWN", support=
         other_pages = list(enumerate(support["pages"], 1))
         if document_type == "LABEL_SECTION" and section:
             other_pages = selected_pages(support["pages"], section, label_format == "PLR") or other_pages
-        for page, text in sentences(other_pages):
+        sources = list(sentences(other_pages))
+        for page, text in sources:
             refs.extend(claims(text, page, True))
-    warnings = []
+    for item in implications(passages, sources, cells, Claim):
+        (refs if item.supporting else primary).append(item)
     if not numbered:
         warnings.append("No selected section located for scientific checks.")
     if len(primary) > 200 or len(refs) > 200:

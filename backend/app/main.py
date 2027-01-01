@@ -125,7 +125,7 @@ def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLOBAL"),
                 result=review_document(db,document_type,jurisdiction.strip().upper(),pages,label_format=label_format,selected_section=selected_section.strip())
             if document_type != "LABEL_SECTION" or (selected_section.strip() and label_format != "UNKNOWN" and jurisdiction.strip().upper() == "US"):
                 issues, warnings = assess(pages, document_type, section=selected_section.strip(),
-                                          label_format=label_format, support=support)
+                                          label_format=label_format, support=support, raw=raw)
                 result["findings"].extend(issues)
                 result["warning"] += " " + " ".join(warnings)
                 if issues:

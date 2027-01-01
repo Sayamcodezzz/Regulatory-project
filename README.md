@@ -111,3 +111,17 @@ From backend with the full dependencies, configure TEST_DATABASE_URL for a dispo
 | newletter_0.pdf | [FDA NDA 211321](https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2019/211321Orig1s000ltr.pdf) |
 
 Each checksum-verified original is processed once. The test creates four additional in-memory variants per file. One pair compares a re-rendered page with and without an altered claim against the original source. The other pair inserts a controlled example with and without a scientific inconsistency. The benchmark scores the targeted finding and page, including the supporting page for reference conflicts. It does not measure detection of unknown mistakes in the originals or overall clinical accuracy.
+
+### Document-local consistency checks
+
+Guideline retrieval remains scoped to approved ICH E3 material for CSR and FDA material for US label sections. COVER WATER remains a nonbinding layout reference. The checks below use report evidence and arithmetic. They never create or approve guideline records.
+
+- The reader groups native PDF lines by orientation and position, links aligned count/percentage cells to explicit N headers, and checks rounding. It supports staggered headers, rotated text and repeated denominator groups. Review the cell count in the upload response. Zero cells means no table arithmetic was performed. Scans, split cells, footnote-specific denominators, means with SD, and tables continuing without headers need manual review. The limit is 5,000 eligible cells.
+- Ordinary mean SE and two-sided normal z/p checks require explicit values in one sentence. Adjusted analyses, repeated fields and inequality bounds may be skipped. The reader also flags reported intensity subtotals that exceed the event total in a supported two-arm sentence.
+- Local BGE retrieval pairs study termination months, competing abbreviation expansions, and statements implying presence or absence of events in the same stated arm. A matching table row can supply the opposing event count. Expansions are inferred only from the submitted text and optional supporting PDF. Ambiguous definitions, legitimate reuse of abbreviations, different studies and different time windows need human review. Retrieval scores rank passages and are not probabilities of error.
+
+### Reproduce the additional six-PDF evaluation
+
+Follow the private fixture setup above with a disposable PostgreSQL test database, pgvector and the full backend dependencies. Download the PDFs listed in [advanced_cases.json](backend/tests/advanced_cases.json) to ADVANCED_DIR as each key followed by .pdf. From backend run `PYTHONPATH=. pytest -s -q tests/advanced_pdf_eval.py`.
+
+The test verifies source file hashes, checks 16 selected count/denominator/percentage triples, and runs six originals and 28 pairs of controls and in-memory edits through the review API. Each of two CSRs, two selected label sections and two administrative letters gets a mean SE, z/p, event and terminology probe. Four native tables also get a cell edit. Only the supplied guideline fixtures are seeded. These regression examples were used during development and do not establish clinical accuracy or performance on arbitrary PDFs.

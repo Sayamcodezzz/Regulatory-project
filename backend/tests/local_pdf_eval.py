@@ -53,7 +53,13 @@ def test_private_pdf_citations(db):
             ("csr-a.pdf", [1, 1, 3, 9, 9, 16, 18, 20, 3]),
             ("csr-b.pdf", [1, 1, 1, 2, 2, 5, 7, 8, 4]),
         ]:
-            findings = review(filename, csr)
+            result = review(filename, csr)
+            findings = [f for f in result if f["rule_id"].startswith("CSR-")]
+            if filename == "csr-b.pdf":
+                checks = {f["validation"]: [e["page"] for e in f["document_evidence"]]
+                          for f in result if f["rule_id"].startswith("SCI-")}
+                assert checks["EVENT_INTENSITY_CONFLICT"] == [8]
+                assert sorted(checks["TERMINATION_DATE_CONFLICT"]) in ([2,5], [2,8])
             assert [first(f) for f in findings] == expected
             assert [first(f, "guideline") for f in findings] == [38]*5 + [39]*4
 

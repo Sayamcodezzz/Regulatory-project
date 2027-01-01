@@ -1,0 +1,26 @@
+{
+  "csrN0": {
+    "url": "https://cdn.pfizer.com/pfizercom/clinical%20trials/csr%20synopsis/A4091057%20Public%20Disclosure%20Synopsis%20.pdf?tDb5GR68kkJcdJ48_NKmoTdx7.WITaVF=",
+    "sha256": "0d127daa46767d248109711f53063c14efa92d98b3769d4bc56b891b8a9691d4"
+  },
+  "csrN4": {
+    "url": "https://cdn.pfizer.com/pfizercom/clinical%20trials/csr%20synopsis/A0221109%20Public%20Disclosure%20Synopsis.pdf?VersionId=tt6pe6CoKyxlPatb0NDzPuC.vTEHcrwh",
+    "sha256": "a4c2feb8d67468cab28dd6e31ee69814af35290b632c678b2f34b12e0d4521ae"
+  },
+  "newL0": {
+    "url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2020/761061s007lbl.pdf",
+    "sha256": "9836dc0d2bbd3cc7c79bef251c77ea200a22d71bb7064e38384772ff4189820d"
+  },
+  "newL2": {
+    "url": "https://www.accessdata.fda.gov/drugsatfda_docs/label/2020/202293s020lbl.pdf",
+    "sha256": "612a794927dd85a8b030166c441a38b30cbab0e284eebeddab25131d42c6f6b7"
+  },
+  "newA0": {
+    "url": "https://www.accessdata.fda.gov/drugsatfda_docs/nda/2021/208419Orig1s000Approv.pdf",
+    "sha256": "e5f47eb2cf96e46018c880b68557cff8931c609a981e99c9997d1142023be63c"
+  },
+  "newA5": {
+    "url": "https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2022/214860Orig1s000ltr.pdf",
+    "sha256": "986b6aa9eb9ea06cae1494533928abb50da43daa4908ea979541aa0f6fec9cb3"
+  }
+}

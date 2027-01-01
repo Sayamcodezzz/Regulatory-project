@@ -149,7 +149,7 @@ function App() {
         <h3>Review {result.id}</h3>
         <div className="meta">Pages: {result.page_count} · Review: {result.review_status} · Source status: {result.guideline_status}{result.review_method === "REFERENCE_TEMPLATE" ? " · Template comparison" : ""}</div>
         <p className="warning">{result.warning}</p>
-        <p><strong>Scientific flags · {result.findings.filter(f => f.rule_id.startsWith("SCI-")).length}</strong> · Limited checks of explicit numbers and claims. Verify clinical meaning, context and OCR against the original pages.</p>
+        <p><strong>Scientific flags · {result.findings.filter(f => f.rule_id.startsWith("SCI-")).length}</strong> · Checks include aligned n (%) cells, simple statistical summaries, event counts and abbreviations defined in the submitted text. Verify scope, clinical meaning and OCR against the original pages.</p>
         {result.findings.map(f => <article className="finding" key={result.id + f.rule_id}>
           <div className="findingtop"><strong>{f.section}</strong><span className={f.status === "NEEDS_HUMAN_REVIEW" ? "present" : "missing"}>{f.status}</span></div>
           <small>{f.rule_id} {f.validation}{f.reference_template ? " · Reference: " + f.reference_template.name + ", page " + f.reference_template.page : ""}</small><p>{f.message}</p>
