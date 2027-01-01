@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
-import { Layout, Decision } from "./Findings";
+import { Layout, Decision, ReportDownload } from "./Findings";
 
 const types = [
   ["CSR_SYNOPSIS", "CSR Synopsis"],
@@ -147,6 +147,7 @@ function App() {
       {error && <section className="error" role="alert">{error}</section>}
       {result && <section className="panel results" aria-live="polite">
         <h3>Review {result.id}</h3>
+        <ReportDownload key={result.id} review={result} token={adminToken}/>
         <div className="meta">Pages: {result.page_count} · Review: {result.review_status} · Source status: {result.guideline_status}{result.review_method === "REFERENCE_TEMPLATE" ? " · Template comparison" : ""}</div>
         <p className="warning">{result.warning}</p>
         <p><strong>Scientific flags · {result.findings.filter(f => f.rule_id.startsWith("SCI-")).length}</strong> · Checks include aligned n (%) cells, simple statistical summaries, event counts and abbreviations defined in the submitted text. Verify scope, clinical meaning and OCR against the original pages.</p>

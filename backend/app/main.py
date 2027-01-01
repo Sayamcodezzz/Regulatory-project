@@ -1,5 +1,7 @@
 """RegulaCheck prototype: evidence retrieval, never automated regulatory approval."""
-import hashlib, hmac, os
+import hashlib, hmac, os, secrets
+from fastapi.responses import Response
+from .report import issue_report
 from contextlib import asynccontextmanager
 from typing import Literal
 import fitz
@@ -9,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from .layout import compare_layout, REFERENCE_HASH
-from .db import FindingDecision, Guideline, Review, get_db, init_db
+from .db import FindingDecision, Guideline, Review, ReviewExport, get_db, init_db
 from .rag import ingest
 from .embeddings import EmbeddingError, MODEL_ID, encode
 from .reviewer import review_document
@@ -141,8 +143,18 @@ def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLOBAL"),
     if unreadable and len(unreadable) < len(pages):
         result["warning"] += " No selectable text on pages " + ", ".join(unreadable) + ". Verify visually or use OCR."
     saved=Review(document_type=document_type,filename=file.filename[:255],file_sha256=hashlib.sha256(raw).hexdigest(),page_count=len(pages),guideline_ids=result["guideline_ids"],status=result["status"],findings=result["findings"])
-    db.add(saved);db.commit()
-    return {"id":saved.id,"document_type":document_type,"page_count":len(pages),"review_status":result["status"],"guideline_status":"REFERENCE_TEMPLATE_ONLY" if document_type == "ADMINISTRATIVE_DOCUMENT" else ("SCOPED_APPROVED_SOURCES" if result["guideline_ids"] else "MISSING_OR_NOT_RETRIEVED"),"findings":result["findings"],"warning":result["warning"],"review_method":result.get("review_method","REGULATORY_RAG"),"template_name":result.get("template_name")}
+    db.add(saved)
+    db.flush()
+    token = secrets.token_urlsafe(32)
+    scope = jurisdiction.strip().upper()
+    if document_type == "LABEL_SECTION":
+        scope = f"{scope} / {label_format} / {selected_section.strip()[:100]}"
+    elif document_type == "ADMINISTRATIVE_DOCUMENT":
+        scope = letter_subtype.replace("_", " ").title()
+    db.add(ReviewExport(review_id=saved.id, token_digest=hashlib.sha256(token.encode()).hexdigest(),
+                        scope=scope, warning=result["warning"]))
+    db.commit()
+    return {"id":saved.id,"report_token":token,"document_type":document_type,"page_count":len(pages),"review_status":result["status"],"guideline_status":"REFERENCE_TEMPLATE_ONLY" if document_type == "ADMINISTRATIVE_DOCUMENT" else ("SCOPED_APPROVED_SOURCES" if result["guideline_ids"] else "MISSING_OR_NOT_RETRIEVED"),"findings":result["findings"],"warning":result["warning"],"review_method":result.get("review_method","REGULATORY_RAG"),"template_name":result.get("template_name")}
 
 @app.get("/api/reviews/{review_id}", dependencies=[Depends(require_admin)])
 def get_review(review_id:str,db:Session=Depends(get_db)):
@@ -178,3 +190,24 @@ def record_decision(review_id: str, rule_id: str, data: DecisionInput, db: Sessi
     db.add(row)
     db.commit()
     return decision_data(row)
+
+@app.get("/api/reviews/{review_id}/report.pdf")
+def download_report(review_id: str, x_report_token: str | None = Header(None),
+                    x_admin_token: str | None = Header(None), db: Session = Depends(get_db)):
+    if x_admin_token:
+        require_admin(x_admin_token)
+    metadata = db.get(ReviewExport, review_id)
+    if not x_admin_token:
+        digest = hashlib.sha256((x_report_token or "").encode()).hexdigest()
+        if not metadata or not hmac.compare_digest(metadata.token_digest, digest):
+            raise HTTPException(403, "Reopen this review as an administrator to export it.")
+    review = db.get(Review, review_id)
+    if not review:
+        raise HTTPException(404, "Review not found")
+    findings = get_review(review_id, db)["findings"] if x_admin_token else review.findings
+    pdf = issue_report(review, metadata, findings, bool(x_admin_token))
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="issues-{review.id}.pdf"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })

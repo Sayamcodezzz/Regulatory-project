@@ -87,3 +87,12 @@ class FindingDecision(Base):
     decision: Mapped[str] = mapped_column(String(30))
     note: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ReviewExport(Base):
+    """Optional for reviews created before PDF exports were available."""
+    __tablename__ = "review_exports"
+    review_id: Mapped[str] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"), primary_key=True)
+    token_digest: Mapped[str] = mapped_column(String(64))
+    warning: Mapped[str] = mapped_column(Text)
+    scope: Mapped[str] = mapped_column(Text)

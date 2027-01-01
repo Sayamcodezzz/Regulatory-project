@@ -55,3 +55,40 @@ export function Decision({ finding, id, token }) {
     </form>
   </details>;
 }
+
+export function ReportDownload({ review, token }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  async function download() {
+    setPending(true);
+    setError("");
+    try {
+      const headers = token ? {"x-admin-token": token} : {"x-report-token": review.report_token};
+      const response = await fetch("/api/reviews/" + encodeURIComponent(review.id) + "/report.pdf",
+        { headers, cache: "no-store" });
+      if (!response.ok || !response.headers.get("content-type")?.includes("application/pdf")) {
+        throw new Error([403, 503].includes(response.status)
+          ? "Check the administrator token or reopen the review."
+          : "Could not generate the PDF. Please try again.");
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "issues-" + review.id + ".pdf";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (e) { setError(e.message); }
+    finally { setPending(false); }
+  }
+  return <div>
+    <button type="button" onClick={download} disabled={pending || !(token || review.report_token)}>
+      {pending ? "Preparing PDF…" : "Download issue report (PDF)"}
+    </button>
+    <p className="hint">{token ? "Includes saved reviewer decisions and notes."
+      : review.report_token ? "Enter the administrator token to include saved reviewer notes."
+      : "Enter the administrator token to download this saved review."}</p>
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}

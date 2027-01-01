@@ -125,3 +125,11 @@ Guideline retrieval remains scoped to approved ICH E3 material for CSR and FDA m
 Follow the private fixture setup above with a disposable PostgreSQL test database, pgvector and the full backend dependencies. Download the PDFs listed in [advanced_cases.json](backend/tests/advanced_cases.json) to ADVANCED_DIR as each key followed by .pdf. From backend run `PYTHONPATH=. pytest -s -q tests/advanced_pdf_eval.py`.
 
 The test verifies source file hashes, checks 16 selected count/denominator/percentage triples, and runs six originals and 28 pairs of controls and in-memory edits through the review API. Each of two CSRs, two selected label sections and two administrative letters gets a mean SE, z/p, event and terminology probe. Four native tables also get a cell edit. Only the supplied guideline fixtures are seeded. These regression examples were used during development and do not establish clinical accuracy or performance on arbitrary PDFs.
+
+### Download an issue report
+
+After a review, select **Download issue report (PDF)**. The report includes scientific flags, missing evidence, source page references and a checklist of the other checks. COVER WATER stays a nonbinding example. A download uses saved findings without submitting the source document again.
+
+The review response includes a review-specific `report_token`. Keep it private. The UI holds it in memory and sends it in the `X-Report-Token` header to `GET /api/reviews/{review_id}/report.pdf`. This copy excludes reviewer notes. To include saved decisions, enter the administrator token or reopen the review with it. The authenticated request uses `X-Admin-Token`. The ID alone grants no access.
+
+The backend initializes the additional `review_exports` table on startup. Older reviews remain available through administrator access, with a notice if the original scope and warnings are unavailable. Generated PDFs are returned in memory. Handle downloaded reports as sensitive documents.
