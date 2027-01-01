@@ -33,3 +33,11 @@ def test_bge_offline_cache_reload(monkeypatch):
         raise OSError("offline")
     monkeypatch.setattr(socket.socket, "connect", offline)
     assert encode(["Study objectives"])[0] == first
+
+
+def test_live_semantic_paraphrase():
+    from app.clinical import assess
+    flags, warnings = assess(["Treatment reduced the risk of hospitalization.",
+                              "Treatment did not lower hospitalization risk."], "CSR_SYNOPSIS")
+    assert [f["validation"] for f in flags] == ["POSSIBLE_CONTRADICTION"], warnings
+    assert len(flags[0]["document_evidence"]) == 2

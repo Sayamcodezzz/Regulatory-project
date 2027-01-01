@@ -15,6 +15,7 @@ from .embeddings import EmbeddingError, MODEL_ID, encode
 from .reviewer import review_document
 from .letter_template import evaluate_template
 from .ocr import read_scanned_letter
+from .clinical import assess
 
 DocumentType = Literal["CSR_SYNOPSIS", "LABEL_SECTION", "ADMINISTRATIVE_DOCUMENT"]
 MAX_BYTES=15*1024*1024
@@ -92,8 +93,17 @@ def approve(guideline_id:str,db:Session=Depends(get_db)):
     return {"id":g.id,"approved":True,"warning":"Prototype activation only; document regulatory-expert signoff externally."}
 
 @app.post("/api/reviews")
-def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLOBAL"),label_format:Literal["PLR","LEGACY","UNKNOWN"]=Form("UNKNOWN"),selected_section:str=Form(""),letter_subtype:Literal["COMPANY_COVER_LETTER","FDA_APPROVAL_LETTER"]=Form("COMPANY_COVER_LETTER"),file:UploadFile=File(...),db:Session=Depends(get_db)):
+def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLOBAL"),label_format:Literal["PLR","LEGACY","UNKNOWN"]=Form("UNKNOWN"),selected_section:str=Form(""),letter_subtype:Literal["COMPANY_COVER_LETTER","FDA_APPROVAL_LETTER"]=Form("COMPANY_COVER_LETTER"),file:UploadFile=File(...),supporting_file:UploadFile|None=File(None),db:Session=Depends(get_db)):
     raw,pages=upload_pdf(file)
+    support = None
+    if supporting_file:
+        source, source_pages = upload_pdf(supporting_file)
+        digest = hashlib.sha256(source).hexdigest()
+        if source == raw or digest == REFERENCE_HASH:
+            raise HTTPException(422, "Use an independent clinical source, not the review PDF or letter template.")
+        if not any(p.strip() for p in source_pages):
+            raise HTTPException(422, "The supporting PDF needs selectable text.")
+        support = {"pages":source_pages, "filename":supporting_file.filename[:255], "sha256":digest}
     used_ocr = False
     if document_type == "ADMINISTRATIVE_DOCUMENT" and not any(p.strip() for p in pages):
         scanned = read_scanned_letter(raw)
@@ -113,6 +123,13 @@ def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLOBAL"),
                     result["warning"] += " First-page text geometry unavailable."
             else:
                 result=review_document(db,document_type,jurisdiction.strip().upper(),pages,label_format=label_format,selected_section=selected_section.strip())
+            if document_type != "LABEL_SECTION" or (selected_section.strip() and label_format != "UNKNOWN" and jurisdiction.strip().upper() == "US"):
+                issues, warnings = assess(pages, document_type, section=selected_section.strip(),
+                                          label_format=label_format, support=support)
+                result["findings"].extend(issues)
+                result["warning"] += " " + " ".join(warnings)
+                if issues:
+                    result["status"] = "NEEDS_HUMAN_REVIEW"
         except EmbeddingError as e: raise HTTPException(503, str(e)) from e
         except Exception: raise HTTPException(503,"Review engine unavailable. No compliance conclusion produced.") from None
     if used_ocr:

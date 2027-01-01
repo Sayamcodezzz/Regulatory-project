@@ -84,3 +84,30 @@ Each case checks one-based PDF pages in CSR rule order, PLR section order (1 thr
 The first seven development documents guided the initial changes. The next seven were evaluated once before the second round of fixes. Use those original scores to assess generalization at that stage. The three final documents were reserved until after both rounds. Reusing any group to adjust rules makes subsequent scores regression results.
 
 The backend Docker image includes Tesseract. Automatic OCR is limited to image-only English letters of up to five pages, with a ten-second timeout per page. OCR excerpts are tagged for human verification. First-page geometry comparison requires selectable text.
+
+## Scientific consistency review
+
+Upload the report and, optionally, a verified supporting clinical PDF for the same study, population, version and indication. Use the study protocol, analysis report or a current product reference appropriate to the claim. The supporting PDF is scoped to one request. The review stores cited excerpts, source filename and SHA-256. This PDF does not enter the approved regulatory collection. Reviewers should confirm the source themselves. Never treat a matching sentence as proof of clinical accuracy.
+
+- Explicit counts and percentages are checked using decimal arithmetic and the displayed precision. The checker also looks for invalid p-values, reversed confidence intervals, ratio estimates outside stated bounds, and significance wording inconsistent with a single explicit alpha and p-value.
+- Claim extraction covers selected English sentence forms for treatment effects, endpoints, adverse events, approval, indications, contraindications, recommendations, doses and participant counts. Units are normalized for directly comparable masses. Absolute benefit or safety claims and explicit observational causal overstatements are marked for verification.
+- BGE-small retrieves candidate statements by embedding similarity and word overlap within the current report and optional supporting PDF. Direct contradictions require matching normalized scope. Similar paraphrases with compatible qualifiers are screened with a pinned local MiniLM natural language inference model. Both directions must score at least 0.90 for contradiction. These are triage thresholds, not calibrated clinical probabilities. Evidence comes from actual passages. No free-form model verdict is used for the scientific flags.
+- The first use of a qualifying paraphrase may download [MiniLM NLI](https://huggingface.co/cross-encoder/nli-MiniLM2-L6-H768). A missing inference model produces a warning when needed. Use the existing model cache volume. Only model files are fetched for these checks. The separate optional Gemini setting for guideline explanations can still send report excerpts externally.
+- CSR checks operate on report text. Label checks target the selected section. Letter findings are advisory and never promote the layout example to clinical evidence. ICH E3 and FDA source filtering still governs the regulatory review. SCI findings use the same reviewer decision history.
+- Limits include 200 recognized claims per document, three ranked candidates per paraphrase query, 20 NLI pairs and 40 scientific flags. Sentences spanning page boundaries, complex tables, implicit denominators, unrecognized paraphrases, adjusted statistics and OCR errors may be missed or produce false alarms. No flags is not a clearance decision.
+
+### Reproduce the clinical benchmark
+
+From backend with the full dependencies, configure TEST_DATABASE_URL for a disposable PostgreSQL database ending in _test and EVAL_DIR with the same e3.pdf and ocr1.txt through ocr7.txt used for the private benchmark. Save the seven public PDFs under CLINICAL_PDF_DIR with the names below. Run `PYTHONPATH=. pytest -s -q tests/clinical_pdf_eval.py`. Test source activation rolls back. No external generative API is used.
+
+| Test file | Public PDF |
+| --- | --- |
+| newcsr_0.pdf | [Pfizer A6181202](https://cdn.pfizer.com/pfizercom/clinical%20trials/csr%20synopsis/A6181202_PDS_initial_redacted_plus-supplemental.pdf?VersionId=kgc5UmcaMY4_iykTtHUdGHfcbwQGTZx9) |
+| newcsr_1.pdf | [Pfizer B0661025](https://cdn.pfizer.com/pfizercom/clinical%20trials/csr%20synopsis/B0661025%2520Public%2520Disclosure%2520Synopsis%2520.pdf?pl0.yKOBliSQbr.AfqER0ld1JEAxqfCK=) |
+| newlabel_0.pdf | [FDA 208464](https://www.accessdata.fda.gov/drugsatfda_docs/label/2022/208464s014lbl.pdf) |
+| newlabel_1.pdf | [FDA 022542](https://www.accessdata.fda.gov/drugsatfda_docs/label/2022/022542s007lbl.pdf) |
+| newletter2_0.pdf | [FDA NDA 218197](https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2023/218197Orig1s000ltr.pdf) |
+| newletter2_1.pdf | [FDA NDA 216359 approval package](https://www.accessdata.fda.gov/drugsatfda_docs/nda/2023/216359Orig1s000Approv.pdf) |
+| newletter_0.pdf | [FDA NDA 211321](https://www.accessdata.fda.gov/drugsatfda_docs/appletter/2019/211321Orig1s000ltr.pdf) |
+
+Each checksum-verified original is processed once. The test creates four additional in-memory variants per file. One pair compares a re-rendered page with and without an altered claim against the original source. The other pair inserts a controlled example with and without a scientific inconsistency. The benchmark scores the targeted finding and page, including the supporting page for reference conflicts. It does not measure detection of unknown mistakes in the originals or overall clinical accuracy.

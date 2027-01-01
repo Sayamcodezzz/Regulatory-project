@@ -46,6 +46,8 @@ function App() {
     form.append("selected_section", selectedSection);
     form.append("letter_subtype", letterSubtype);
     form.append("file", file);
+    const source = e.currentTarget.elements.supporting_file.files[0];
+    if (source) form.append("supporting_file", source);
     try {
       const r = await fetch("/api/reviews", { method: "POST", body: form });
       const v = await r.json();
@@ -128,6 +130,9 @@ function App() {
         </>}
         <label htmlFor="pdf">PDF document</label>
         <input id="pdf" type="file" accept=".pdf,application/pdf" onChange={e => setFile(e.target.files?.[0] || null)} required/>
+        <label htmlFor="support">Supporting clinical PDF (optional)</label>
+        <input key={type} id="support" name="supporting_file" type="file" accept=".pdf,application/pdf"/>
+        <p className="hint">Choose a verified source for the same product, population and study. Excerpts may be saved with the review. This file stays outside the guideline collection.</p>
         <button disabled={!file || busy}>{busy ? "Retrieving supporting passages…" : "Start preliminary RAG review"}</button>
       </form>
       <details className="panel" open={!!result}>
@@ -144,12 +149,14 @@ function App() {
         <h3>Review {result.id}</h3>
         <div className="meta">Pages: {result.page_count} · Review: {result.review_status} · Source status: {result.guideline_status}{result.review_method === "REFERENCE_TEMPLATE" ? " · Template comparison" : ""}</div>
         <p className="warning">{result.warning}</p>
+        <p><strong>Scientific flags · {result.findings.filter(f => f.rule_id.startsWith("SCI-")).length}</strong> · Limited checks of explicit numbers and claims. Verify clinical meaning, context and OCR against the original pages.</p>
         {result.findings.map(f => <article className="finding" key={result.id + f.rule_id}>
           <div className="findingtop"><strong>{f.section}</strong><span className={f.status === "NEEDS_HUMAN_REVIEW" ? "present" : "missing"}>{f.status}</span></div>
           <small>{f.rule_id} {f.validation}{f.reference_template ? " · Reference: " + f.reference_template.name + ", page " + f.reference_template.page : ""}</small><p>{f.message}</p>
           {f.layout && <Layout layout={f.layout}/>}
           {f.ai_assessment && <p><strong>Optional AI interpretation:</strong> {f.ai_assessment.explanation}<br/><strong>Suggested reviewer action:</strong> {f.ai_assessment.recommendation}</p>}
           {f.document_evidence?.map((ev, i) => <blockquote key={i}><strong>Document — page {ev.page}{ev.extraction === "OCR" ? " · OCR (verify image)" : ""}</strong><br/>{ev.content}</blockquote>)}
+          {f.supporting_evidence?.map((ev, i) => <blockquote key={i}><strong>Supporting evidence · {ev.filename} · page {ev.page}</strong><br/>{ev.content}<br/><small>SHA-256 {ev.sha256.slice(0,12)}…</small></blockquote>)}
           {f.guideline_evidence?.map((ev, i) => <blockquote key={i}><strong>{ev.title} v{ev.version} — page {ev.page}</strong><br/>{ev.content}</blockquote>)}
           <Decision finding={f} id={result.id} token={adminToken}/>
         </article>)}
