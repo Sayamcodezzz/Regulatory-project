@@ -75,7 +75,7 @@ def init_db():
         Base.metadata.create_all(conn)
 
 def get_db():
-    with SessionLocal() as session:
+    with SessionLocal(info={"fixed_catalog": True}) as session:
         yield session
 
 

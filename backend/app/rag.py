@@ -76,6 +76,9 @@ def retrieve_guidelines(session: Session, document_type: str, jurisdiction: str,
                         query: str, limit: int = 4, *, review_scope=False) -> list[dict]:
     """Strict document type, jurisdiction and approved-source filtering before vector search."""
     scope = (Guideline.document_type == document_type, Guideline.jurisdiction == jurisdiction, Guideline.approved.is_(True))
+    if session.info.get("fixed_catalog"):
+        from .catalog import FIXED_IDS
+        scope += (Guideline.id == FIXED_IDS.get(document_type),)
     if review_scope:
         from sqlalchemy import func
         scope += (Guideline.source_sha256 != REFERENCE_HASH,)

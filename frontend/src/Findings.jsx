@@ -18,7 +18,7 @@ export function Layout({ layout }) {
   </div>;
 }
 
-export function Decision({ finding, id, token }) {
+export function Decision({ finding, id, token, onSaved }) {
   const [history, setHistory] = useState(finding.history || []);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -36,6 +36,7 @@ export function Decision({ finding, id, token }) {
       const data = await response.json();
       if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check your note.");
       setHistory(previous => [...previous, data]);
+      onSaved?.(finding.rule_id, data);
       form.reset();
     } catch (e) { setError(e.message); }
     finally { setSaving(false); }

@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel, Field
 from .layout import compare_layout, REFERENCE_HASH
 from .db import FindingDecision, Guideline, Review, ReviewExport, get_db, init_db
-from .rag import ingest
+from .catalog import initialize_catalog, FIXED_IDS
+from .dashboard import dashboard, activity
+from fastapi import Query
 from .embeddings import EmbeddingError, MODEL_ID, encode
 from .reviewer import review_document
 from .letter_template import evaluate_template
@@ -24,6 +26,7 @@ MAX_BYTES=15*1024*1024
 @asynccontextmanager
 async def lifespan(app):
     init_db()
+    initialize_catalog()
     yield
 app = FastAPI(title="RegulaCheck RAG API", version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware,allow_origins=os.getenv("FRONTEND_ORIGIN","http://localhost:5173").split(","),allow_methods=["GET","POST"],allow_headers=["*"])
@@ -66,33 +69,23 @@ def embedding_health():
 @app.get("/api/document-types")
 def types(db:Session=Depends(get_db)):
     names={"CSR_SYNOPSIS":"CSR Synopsis","LABEL_SECTION":"Selected Label Section","ADMINISTRATIVE_DOCUMENT":"Cover Letter / Administrative Summary"}
-    return [{"id":k,"name":v,"guideline_status":"APPROVED_AVAILABLE" if db.scalar(select(Guideline.id).where(Guideline.document_type==k,Guideline.approved.is_(True))) else "MISSING_OR_UNAPPROVED"} for k,v in names.items()]
+    return [{"id":k,"name":v,"guideline_status":"REFERENCE_TEMPLATE_ONLY" if k=="ADMINISTRATIVE_DOCUMENT" else "APPROVED_AVAILABLE" if db.scalar(select(Guideline.id).where(Guideline.id==FIXED_IDS.get(k),Guideline.document_type==k,Guideline.approved.is_(True))) else "MISSING_OR_UNAPPROVED"} for k,v in names.items()]
 
 @app.get("/api/guidelines")
 def guidelines(document_type:DocumentType|None=None,db:Session=Depends(get_db)):
-    query=select(Guideline).order_by(Guideline.created_at.desc())
+    query=select(Guideline).where(Guideline.id.in_(list(FIXED_IDS.values()))).order_by(Guideline.created_at.desc())
     if document_type: query=query.where(Guideline.document_type==document_type)
     return [{"id":g.id,"title":g.title,"authority":g.authority,"jurisdiction":g.jurisdiction,"document_type":g.document_type,"version":g.version,"approved":g.approved,"source_sha256":g.source_sha256} for g in db.scalars(query).all()]
 
-@app.post("/api/guidelines",dependencies=[Depends(require_admin)])
-def create_guideline(document_type:DocumentType=Form(...),jurisdiction:str=Form(...),title:str=Form(...),version:str=Form(...),authority:str=Form(...),file:UploadFile=File(...),db:Session=Depends(get_db)):
-    if any(not v.strip() for v in (jurisdiction,title,version,authority)): raise HTTPException(422,"Guideline metadata missing")
-    raw,pages=upload_pdf(file)
-    if document_type == "ADMINISTRATIVE_DOCUMENT" or hashlib.sha256(raw).hexdigest() == REFERENCE_HASH:
-        raise HTTPException(422, "The cover letter is a nonbinding layout reference only.")
-    try: g=ingest(db,title=title.strip(),authority=authority.strip(),jurisdiction=jurisdiction.strip().upper(),document_type=document_type,version=version.strip(),raw=raw,pages=pages)
-    except EmbeddingError as e: raise HTTPException(503, str(e)) from e
-    except ValueError as e: raise HTTPException(409,str(e)) from e
-    return {"id":g.id,"approved":False,"chunks":len(g.chunks),"message":"Indexed but inactive until qualified expert approval."}
+@app.get("/api/dashboard")
+def overview(days: int = Query(7, ge=1, le=90), db: Session = Depends(get_db)):
+    return dashboard(db, days)
 
-@app.post("/api/guidelines/{guideline_id}/approve",dependencies=[Depends(require_admin)])
-def approve(guideline_id:str,db:Session=Depends(get_db)):
-    g=db.get(Guideline,guideline_id)
-    if not g: raise HTTPException(404,"Guideline not found")
-    if g.document_type == "ADMINISTRATIVE_DOCUMENT" or g.source_sha256 == REFERENCE_HASH:
-        raise HTTPException(422, "Cover letters cannot be activated as guidelines.")
-    g.approved=True;db.commit()
-    return {"id":g.id,"approved":True,"warning":"Prototype activation only; document regulatory-expert signoff externally."}
+
+@app.get("/api/activity")
+def recent_reviews(pending: bool = False, offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
+    return activity(db, pending, offset)
+
 
 @app.post("/api/reviews")
 def review(document_type:DocumentType=Form(...),jurisdiction:str=Form("GLOBAL"),label_format:Literal["PLR","LEGACY","UNKNOWN"]=Form("UNKNOWN"),selected_section:str=Form(""),letter_subtype:Literal["COMPANY_COVER_LETTER","FDA_APPROVAL_LETTER"]=Form("COMPANY_COVER_LETTER"),file:UploadFile=File(...),supporting_file:UploadFile|None=File(None),db:Session=Depends(get_db)):
@@ -166,7 +159,8 @@ def get_review(review_id:str,db:Session=Depends(get_db)):
     for row in decisions:
         history.setdefault(row.rule_id, []).append(decision_data(row))
     findings = [{**f, "history": history.get(f["rule_id"], [])} for f in r.findings]
-    return {"id":r.id,"document_type":r.document_type,"filename":r.filename,"page_count":r.page_count,"review_status":r.status,"guideline_ids":r.guideline_ids,"findings":findings,"guideline_status":"REFERENCE_TEMPLATE_ONLY" if r.document_type == "ADMINISTRATIVE_DOCUMENT" else ("SCOPED_APPROVED_SOURCES" if r.guideline_ids else "MISSING_OR_NOT_RETRIEVED"),"warning":"Preliminary assessment requires human verification."}
+    metadata = db.get(ReviewExport, review_id)
+    return {"id":r.id,"document_type":r.document_type,"filename":r.filename,"page_count":r.page_count,"review_status":r.status,"guideline_ids":r.guideline_ids,"findings":findings,"guideline_status":"REFERENCE_TEMPLATE_ONLY" if r.document_type == "ADMINISTRATIVE_DOCUMENT" else ("SCOPED_APPROVED_SOURCES" if r.guideline_ids else "MISSING_OR_NOT_RETRIEVED"),"warning":metadata.warning if metadata else "Preliminary assessment requires human verification."}
 
 
 class DecisionInput(BaseModel):

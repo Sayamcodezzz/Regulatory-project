@@ -22,7 +22,8 @@ def test_missing_guidelines():
         assert r.status_code==200
         assert r.json()["review_status"]=="NOT_VERIFIABLE"
 
-def test_admin_requires_token(monkeypatch):
+def test_guidelines_are_read_only(monkeypatch):
     monkeypatch.delenv("ADMIN_API_TOKEN",raising=False)
     with TestClient(app) as c:
-        assert c.post("/api/guidelines",data={"document_type":"CSR_SYNOPSIS"},files={"file":("e3.pdf",pdf(),"application/pdf")}).status_code==503
+        assert c.post("/api/guidelines",data={"document_type":"CSR_SYNOPSIS"},files={"file":("e3.pdf",pdf(),"application/pdf")}).status_code==405
+        assert c.post("/api/guidelines/example/approve").status_code==404

@@ -3,7 +3,7 @@
 This project is a **preliminary, human-reviewed regulatory evidence-search system**, not a regulatory compliance certification or medical decision engine.
 
 ## Three isolated document types
-- CSR synopsis: ICH E3 (Step 4, 30 November 1995), Section 2 and Annex I, after source ingestion and activation.
+- CSR synopsis: ICH E3 (Step 4, 30 November 1995), Section 2 and Annex I, fixed project source.
 - Selected label section: US FDA 21 CFR 201.56/201.57 or 201.80, as applicable; the user supplied excerpts, not a complete source. Choose PLR or legacy and a specific section.
 - Cover letter or administrative summary: **reference-template review**, not regulation-driven RAG. The supplied FDA-issued NDA approval letter is a *style example*, distinct from an applicant's cover letter; choose the correct subtype. [Template specification](docs/COVER_LETTER_TEMPLATE.md).
 
@@ -15,21 +15,25 @@ This project is a **preliminary, human-reviewed regulatory evidence-search syste
 - Preliminary retrieval questions for CSR and scoped FDA labeling sections.
 - Separate reference-layout heuristics for company cover letters and FDA-issued approval letters, using the supplied nine-page example as a nonbinding visual reference.
 - Optional Gemini interpretation, restricted to human-review and unverifiable statuses.
-- React interface for uploading reports, indexing guideline PDFs and viewing paired page evidence.
+- React dashboard, document uploads, review queue, read-only guidelines and paired page evidence.
 - Automated API/retrieval tests and GitHub Actions CI.
 
 ## Local development
 1. `cp .env.example .env`; set strong local `POSTGRES_PASSWORD` and `ADMIN_API_TOKEN`.
-2. `docker compose up --build`.
-3. Open http://localhost:5173; Swagger at http://localhost:8000/docs.
-4. Upload the provided `E3_Guideline(1).pdf` under Guideline sources (CSR_SYNOPSIS, GLOBAL). An approved human reviewer must verify the correct source version and applicability before activating it.
-5. For label reviews, obtain and index a full, verified PDF of the applicable 21 CFR source. Select US, relevant PLR/legacy category and selected section. **Do not activate from screenshots alone.**
-6. Under Document review upload a sample. Results cite guideline and document page excerpts; they never assert regulatory approval.
+2. For a fresh installation, put the supplied private `RegulaCheck-pgvector.zip` in `backend/catalog/` without extracting it. This directory is ignored by Git and mounted read-only. Direct Python deployments use the same path relative to the backend package.
+3. Run `docker compose up --build`. The API loads 106 ICH E3 and 10 FDA excerpt chunks into PostgreSQL on startup. It verifies the fixed archive and stored vector data, reuses matching indexes and deactivates unrelated older sources. No administrator upload or activation is available. Keep the private bundle for future installations. Missing sources disable the relevant upload choices. The nonbinding letter layout remains available independently.
+4. Open http://localhost:5173 and choose **Upload documents**. For US labels choose PLR or legacy and a section. The supplied excerpts have limited coverage. Swagger is at http://localhost:8000/docs.
+
+## Dashboard metrics
+
+Each stored review counts as one uploaded document, including repeat submissions. Supporting PDFs are excluded. A risk is a scientific flag, an evidence gap or a check explicitly flagged for follow-up. Each rule counts once per review. The latest decision determines whether a risk remains open. Acknowledged and dismissed risks remain in the historical total. An unverified document with no findings is marked unverified without inventing risk counts.
+
+The charts show all-time counts by document type or the last 7 or 30 days grouped by UTC upload date. The pending series reflects current decisions for that upload cohort. The dashboard and activity list show project-wide aggregate metrics and review identifiers. Filenames, full findings and reviewer notes are excluded. Reviewer access is required to reopen saved results outside the current browser session.
 
 The embedding model is downloaded on first use; network connectivity and model storage are required. Set optional `GEMINI_API_KEY` only for authorized, nonconfidential data. External provider calls can transfer user text to the provider.
 
 ## Reviewing findings
-Use authority ICH and title ICH E3 for CSR, or FDA for US labels. Only approved sources in the chosen jurisdiction are searched. A text match indicates a candidate field, never adequate scientific content. Check the paired excerpts, especially for missing values, scanned pages, and sections that span lines. Format exclusions rely on explicit conflicting CFR references and do not establish applicability.
+CSR uses the fixed ICH E3 source. Label review uses only the supplied US FDA excerpts. A text match indicates a candidate field, never adequate scientific content. Check the paired excerpts, especially for missing values, scanned pages, and sections that span lines. Format exclusions rely on explicit conflicting CFR references and do not establish applicability.
 
 Cover letters use normalized first-page text rectangles from COVER WATER. The preview excludes blocks starting in the bottom 5% and ignores imagery and typography. No exemplar PDF is distributed.
 

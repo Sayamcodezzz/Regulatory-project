@@ -31,7 +31,9 @@ def db(schema):
 
 
 @pytest.fixture(autouse=True)
-def api_session(db):
+def api_session(db, monkeypatch):
+    # Synthetic unit fixtures and opt-in benchmarks install their own sources.
+    monkeypatch.setattr("app.main.initialize_catalog", lambda: None)
     app.dependency_overrides[get_db] = lambda: db
     try:
         yield

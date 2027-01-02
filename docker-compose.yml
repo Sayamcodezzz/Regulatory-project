@@ -23,6 +23,7 @@ services:
       HF_HUB_DISABLE_XET: "1"
     volumes:
       - modelcache:/models
+      - ./backend/catalog:/app/catalog:ro
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

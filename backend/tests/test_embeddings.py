@@ -48,7 +48,7 @@ def test_model_unavailable_then_recovers(monkeypatch):
             response = client.post("/api/guidelines", headers=headers, files={"file": ("e3.pdf", doc.tobytes())},
                                    data={"title":"ICH E3","version":"1","authority":"ICH",
                                          "jurisdiction":"GLOBAL","document_type":"CSR_SYNOPSIS"})
-        assert response.status_code == 503
+        assert response.status_code == 405
         assert "private file" not in response.text
         monkeypatch.setattr(embeddings, "get_embedder", lambda: Encoder([[2.]*384]))
         assert client.get("/health/embeddings", headers=headers).json()["dimensions"] == 384
