@@ -25,10 +25,23 @@ FILES = {
 
 def load(name, folder):
     url, digest = FILES[name]
-    raw = (folder / name).read_bytes() if folder else subprocess.check_output([
-        "curl", "-fsSL", "--retry", "4", "--retry-all-errors", "--max-time", "60",
-        "--user-agent", "RegulaCheck/1.0 (+https://github.com/Sayamcodezzz/Regulatory-project)",
-        "--header", "Accept: application/pdf", url])
+    if folder:
+        raw = (folder / name).read_bytes()
+    else:
+        urls = [url]
+        if "www.accessdata.fda.gov/" in url:
+            urls.extend([url + "?download=1", url + "?download=true"])
+        for candidate in urls:
+            print("Fetching", name, candidate)
+            result = subprocess.run([
+                "curl", "-fsSL", "--retry", "2", "--max-time", "60",
+                "--user-agent", "RegulaCheck/1.0 (+https://github.com/Sayamcodezzz/Regulatory-project)",
+                candidate], stdout=subprocess.PIPE)
+            if result.returncode == 0 and result.stdout.startswith(b"%PDF-"):
+                raw = result.stdout
+                break
+        else:
+            raise RuntimeError(f"Could not download {name}")
     if sha256(raw).hexdigest() != digest:
         raise ValueError(f"Unexpected SHA-256 for {name}")
     print("Verified", name, digest)
@@ -37,7 +50,9 @@ def load(name, folder):
 
 def exercise(client, folder):
     admin = {"X-Admin-Token": os.environ["ADMIN_API_TOKEN"]}
-    files = {name: load(name, folder) for name in FILES}
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        files = dict(zip(FILES, pool.map(lambda name: load(name, folder), FILES), strict=True))
     counts = lambda: client.get("/api/dashboard").raise_for_status().json()
     before = counts()
     decisions = []
