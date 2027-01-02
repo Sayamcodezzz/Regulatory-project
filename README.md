@@ -150,7 +150,7 @@ The backend initializes the additional `review_exports` table on startup. Older 
 
 ### Original PDF checks in Docker Compose
 
-The main branch CI job brings up an empty Compose stack, checks four public PDFs against the original upload hashes, and submits them through the frontend proxy. It checks both CSR synopses, 17 individual sections of one PLR label, and COVER WATER as a nonbinding layout example. Test documents never enter the guideline index.
+The main branch CI job brings up an empty Compose stack, attempts to verify four public PDFs against the original upload hashes, and submits test reports through the frontend proxy. It checks both CSR synopses, 17 individual sections of one PLR label, and COVER WATER as a nonbinding layout example. Test documents never enter the guideline index.
 
 To repeat on a disposable stack, run the following from the repository root. This creates 20 reviews and one test decision. Use a separate project name and free ports 5173 and 8000.
 
@@ -163,3 +163,5 @@ docker compose -p regulacheck-eval down
 ```
 
 For offline report inputs, pass a directory containing csr-a.pdf, csr-b.pdf, label.pdf and letter.pdf as the script argument. The same SHA-256 checks apply. The benchmark tests first evidence pages, two expected section absences, two known scientific flags, exports and review state. These results do not measure clinical correctness or regulatory approval.
+
+CI uses the explicit `--allow-smoke` option because the FDA host sometimes returns HTTP 404 to cloud runners. If a download fails, the job prints a warning, names each generated input and checks its synthetic layout separately. A checksum mismatch still fails. The local command above is strict and requires all four originals.
