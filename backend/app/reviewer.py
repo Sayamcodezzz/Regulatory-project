@@ -129,6 +129,15 @@ def review_document(session, document_type: str, jurisdiction: str, pages: list[
             "validation": validation, "message": message, "ai_assessment": assessment,
             "human_review_required": True,
         })
+    # All three questions depend on the same heading. Keep one actionable
+    # finding when it is missing, without hiding independent source gaps.
+    if is_label and all(f["validation"] == "NO_TEXT_MATCH" for f in findings):
+        missing = next(f for f in findings if f["rule_id"] == "LBL-002")
+        missing["message"] = (
+            "Selected section not located. Verify applicability, alternate wording and scanned pages. "
+            "Accuracy and presentation could not be assessed. Absence alone does not establish a violation."
+        )
+        findings = [missing]
     return {
         "status": "NEEDS_HUMAN_REVIEW" if guideline_ids else "NOT_VERIFIABLE",
         "guideline_ids": sorted(guideline_ids),

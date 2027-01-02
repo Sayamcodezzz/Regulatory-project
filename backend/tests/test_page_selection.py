@@ -65,3 +65,14 @@ def test_partial_scan_warns_without_rejecting_whole_letter():
                              files={"file":("example.pdf", doc.tobytes())}).json()
         assert "pages 2" in result["warning"]
         assert result["findings"]
+
+
+def test_split_next_heading_and_packaging_are_outside_selected_section():
+    from app.clinical import selected_pages
+    pages = ["6 ADVERSE REACTIONS\nNausea.\n7\nDRUG INTERACTIONS\nOther text"]
+    result = check_text(pages, patterns_for("LBL-002", "Adverse Reactions"), label=True, plr=True)
+    assert "Other text" not in result[1][0]["content"]
+    assert selected_pages(pages, "Adverse Reactions", True)[0][1].strip().endswith("Nausea.")
+    pages = ["17 PATIENT COUNSELING INFORMATION\nInstructions", "Continued.",
+             "LOT XXX\nEXP YYYY-MM-DD\nSN XXXXXX\nGTIN 1234", "Carton"]
+    assert selected_pages(pages, "Patient Counseling Information", True) == list(enumerate(pages[:2], 1))

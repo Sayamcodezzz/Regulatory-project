@@ -38,7 +38,7 @@ def applicable(hit, code, patterns, label_format):
 _PLACEHOLDER = re.compile(r"(?:TBD|TODO|N/?A|pending|not provided|to be determined)[. ]*", re.I)
 _FRONT = re.compile(r"(?im)^[ \t]*(?:highlights of prescribing information|full prescribing information\s*:\s*contents)")
 _BODY = re.compile(r"(?im)^[ \t]*full prescribing information[ \t]*$")
-_NEXT = re.compile(r"(?m)^[ \t]*\d{1,2}[ \t]+[A-Z][A-Z /,&-]{3,}[ \t]*$")
+PLR_HEADING = re.compile(r"(?m)^[ \t]*\d{1,2}[.)]?(?:[ \t]+|[ \t]*\n[ \t]*)[A-Z][A-Z /,&-]{3,}[ \t]*$")
 
 
 def without_outline(page):
@@ -69,7 +69,7 @@ def check_text(pages, patterns, *, label=False, plr=False):
     if label:
         # A table column can repeat a heading verbatim. Full numbered labels
         # need a section number; standalone excerpts may have no numbering.
-        require_number = plr and any(_BODY.search(p) for p in pages) and any(_NEXT.search(p) for p in pages)
+        require_number = plr and any(_BODY.search(p) for p in pages) and any(PLR_HEADING.search(p) for p in pages)
         prefix = r"(?:\d+(?:\.\d+)*[.)]?[ \t]*(?:\n[ \t]*)?)"
         if not require_number:
             prefix += "?"
@@ -94,7 +94,7 @@ def check_text(pages, patterns, *, label=False, plr=False):
         for m in heading.finditer(page):
             tail = page[m.end():m.end()+450]
             if label:
-                tail = _NEXT.split(tail, maxsplit=1)[0]
+                tail = PLR_HEADING.split(tail, maxsplit=1)[0]
             lines = [line.strip(" \t•\uf0b7-") for line in tail.splitlines()]
             value = next((line for line in lines if line), "")
             if value.lower() in ("planned:", "analysed:", "analyzed:", "enrolled:"):

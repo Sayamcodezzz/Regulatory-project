@@ -6,7 +6,7 @@ import re
 
 from . import rag, inference
 from .embeddings import EmbeddingError
-from .grounding import check_text, patterns_for
+from .grounding import PLR_HEADING, check_text, patterns_for
 from .numerical import COUNT, VALUE, numerical_checks, statistical_checks, intensity_checks
 from .tables import table_cells
 from .concepts import implications
@@ -103,10 +103,13 @@ def selected_pages(pages, section, plr):
     if start < 0:
         return []
     result = []
+    boundary = PLR_HEADING if plr else re.compile(r"(?m)^[A-Z][A-Z /,&-]{4,}$")
     for n in range(i, len(pages)):
         page = pages[n][start:] if n == i else pages[n]
-        boundary = re.compile(r"(?m)^[ \t]*\d{1,2}[.)]?[ \t]+(?:\n[ \t]*)?[A-Z][A-Z /,&-]{3,}[ \t]*$"
-                              if plr else r"(?m)^[A-Z][A-Z /,&-]{4,}$")
+        # Packaging artwork may follow the last prescribing section.
+        if plr and n > i and re.match(r"\s*LOT\b", page, re.I) and re.search(
+                r"\bEXP\b.{0,120}\bGTIN\b", page[:240], re.I | re.S):
+            break
         stop = boundary.search(page, 1 if n == i else 0)
         result.append((n+1, page[:stop.start()] if stop else page))
         if stop:

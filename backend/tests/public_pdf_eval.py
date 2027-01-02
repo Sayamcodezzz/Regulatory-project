@@ -8,7 +8,8 @@ import fitz
 from fastapi.testclient import TestClient
 
 from app.main import app
-from local_pdf_eval import SECTIONS, first, seed_sources
+from original_cases import SECTIONS, first
+from local_pdf_eval import seed_sources
 
 
 def load_case(row):
@@ -41,8 +42,8 @@ def test_public_page_selection(db):
                     return response.json()["findings"]
 
                 if row["type"] == "label":
-                    findings = [review("LABEL_SECTION", jurisdiction="US", label_format="PLR",
-                                       selected_section=s)[1] for s in SECTIONS]
+                    findings = [next(f for f in review("LABEL_SECTION", jurisdiction="US", label_format="PLR",
+                                       selected_section=s) if f["rule_id"] == "LBL-002") for s in SECTIONS]
                 elif row["type"] == "csr":
                     findings = review("CSR_SYNOPSIS")
                 else:
