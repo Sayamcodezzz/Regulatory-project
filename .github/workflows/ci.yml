@@ -52,3 +52,30 @@ jobs:
           node-version: '22'
       - run: npm install
       - run: npm run build
+  compose:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start from a clean clone without a catalog archive
+        run: |
+          test ! -e backend/catalog/RegulaCheck-pgvector.zip
+          docker compose up --build --wait --wait-timeout 900
+          curl --retry 10 --retry-connrefused -fsS http://127.0.0.1:5173/api/document-types
+      - name: Verify source counts and persistent chunk IDs
+        run: |
+          snapshot() {
+            docker compose exec -T db psql -U regulacheck -d regulacheck -At -c "
+              SELECT document_type, count(*), min(vector_dims(embedding)), md5(string_agg(c.id, ',' ORDER BY c.id))
+              FROM guideline_chunks c JOIN guidelines g ON g.id=c.guideline_id
+              WHERE g.approved GROUP BY document_type ORDER BY document_type"
+          }
+          snapshot > /tmp/first-index
+          grep -F 'CSR_SYNOPSIS|106|384|' /tmp/first-index
+          grep -F 'LABEL_SECTION|10|384|' /tmp/first-index
+          docker compose up -d --force-recreate --no-deps --wait --wait-timeout 120 backend
+          snapshot > /tmp/restarted-index
+          diff /tmp/first-index /tmp/restarted-index
+      - if: failure()
+        run: docker compose logs --tail=80 backend db

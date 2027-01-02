@@ -1,11 +1,12 @@
-"""Pin the supplied references and load their private BGE-small vectors once."""
+"""Load the fixed references from pgvector, an optional offline bundle, or pinned sources."""
 from hashlib import sha256
 import json
 from pathlib import Path
 from zipfile import ZipFile
 
 from sqlalchemy import select, text, update
-from .db import Guideline, GuidelineChunk, SessionLocal
+from .db import CatalogBuild, Guideline, GuidelineChunk, SessionLocal
+from . import bootstrap, rag
 
 ARCHIVE = Path(__file__).resolve().parents[1] / "catalog" / "RegulaCheck-pgvector.zip"
 ARCHIVE_SHA = "e0ad0ad22ead52e73a9bcc21acb341f3a17eec040ef81c655a6299063f6a4c46"
@@ -42,19 +43,36 @@ def packaged_rows(kind, checksum):
     return rows
 
 
-def install(db):
-    # Serialize first boot across workers. Keep older rows for past citations.
+def rebuild(kind):
+    pieces = bootstrap.fixed_chunks(kind)
+    text = [(p["page"], p["section"], p["content"]) for p in pieces]
+    if digest(sorted(text)) != bootstrap.PUBLIC[kind][2]:
+        raise ValueError(f"Extracted {kind} pages differ from the pinned project scope")
+    vectors = rag.encode([p["content"] for p in pieces])
+    return [(*entry, vector) for entry, vector in zip(text, vectors, strict=True)]
+
+
+def install(db, *, online=True):
+    # Both sources become visible together. Never activate an arbitrary legacy source.
     db.execute(text("SELECT pg_advisory_xact_lock(742830131)"))
     db.execute(update(Guideline).where(Guideline.id.not_in(list(FIXED_IDS.values())),
                                        Guideline.approved.is_(True)).values(approved=False))
     for uid, kind, title, authority, region, version, original, checksum in SOURCES:
         source = db.get(Guideline, uid)
-        if not source or digest(stored_rows(source)) != checksum:
+        build = db.get(CatalogBuild, uid)
+        current = stored_rows(source) if source else []
+        indexed = digest(current)
+        local = bool(build and build.checksum == indexed and
+                     digest([r[:3] for r in current]) == bootstrap.PUBLIC[kind][2])
+        rebuilt = False
+        if indexed != checksum and not local:
             rows = packaged_rows(kind, checksum)
             if not rows:
-                # Reuse an identical earlier index only after verifying every chunk and vector.
                 prior = db.scalars(select(Guideline).where(Guideline.source_sha256 == original))
                 rows = next((v for v in map(stored_rows, prior) if digest(v) == checksum), None)
+            if not rows and online:
+                rows = rebuild(kind)
+                local = rebuilt = True
             if not rows:
                 if source:
                     source.approved = False
@@ -67,8 +85,14 @@ def install(db):
                              for p, s, t, v in rows]
         source.document_type, source.title, source.authority = kind, title, authority
         source.jurisdiction, source.version = region, version
-        source.source_sha256, source.approved = original, True
+        source.source_sha256 = bootstrap.PUBLIC[kind][1] if local else original
+        source.approved = True
         db.flush()
+        if rebuilt:
+            # Hash the persisted float32 values, not the model's Python floats.
+            db.expire(source, ["chunks"])
+            db.merge(CatalogBuild(guideline_id=uid, checksum=digest(stored_rows(source))))
+            db.flush()
 
 
 def initialize_catalog():

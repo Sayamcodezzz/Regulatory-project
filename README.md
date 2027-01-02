@@ -19,10 +19,20 @@ This project is a **preliminary, human-reviewed regulatory evidence-search syste
 - Automated API/retrieval tests and GitHub Actions CI.
 
 ## Local development
-1. `cp .env.example .env`; set strong local `POSTGRES_PASSWORD` and `ADMIN_API_TOKEN`.
-2. For a fresh installation, put the supplied private `RegulaCheck-pgvector.zip` in `backend/catalog/` without extracting it. This directory is ignored by Git and mounted read-only. Direct Python deployments use the same path relative to the backend package.
-3. Run `docker compose up --build`. The API loads 106 ICH E3 and 10 FDA excerpt chunks into PostgreSQL on startup. It verifies the fixed archive and stored vector data, reuses matching indexes and deactivates unrelated older sources. No administrator upload or activation is available. Keep the private bundle for future installations. Missing sources disable the relevant upload choices. The nonbinding letter layout remains available independently.
-4. Open http://localhost:5173 and choose **Upload documents**. For US labels choose PLR or legacy and a section. The supplied excerpts have limited coverage. Swagger is at http://localhost:8000/docs.
+From a fresh clone with Docker Compose v2 installed, run
+
+```sh
+docker compose up --build
+```
+
+Open http://localhost:5173 after the backend is healthy. The first launch requires network access and may take several minutes. No ZIP, administrator activation or .env file is required for a new local database.
+
+- The backend checks the [ICH E3 PDF](https://database.ich.org/sites/default/files/E3_Guideline.pdf) against the exact SHA-256 of the supplied PDF. It extracts the seven supplied label passages from a pinned [GovInfo copy of 21 CFR 201.56](https://www.govinfo.gov/content/pkg/CFR-2025-title21-vol4/xml/CFR-2025-title21-vol4-sec201-56.xml). Page numbers follow screenshot order. The official text preserves paragraph numbering and punctuation where the original OCR was imperfect. No extra labeling sections are indexed.
+- The source bytes and extracted text must match fixed checksums before BGE-small builds the 106 CSR and 10 label vectors in pgvector. A changed download stops startup. For a network failure, restore connectivity and rerun Compose. Inspect `docker compose logs backend` for details.
+- The database and model cache persist across restarts. Existing verified databases and the earlier optional offline index in `backend/catalog/` remain supported. The cover-letter layout remains a nonbinding example.
+- Compose generates a random database password in the dbpassword volume when POSTGRES_PASSWORD is unset. Preserve that volume alongside pgdata. For an existing deployment with an explicit password, keep its original .env. Set ADMIN_API_TOKEN for reviewer decisions and reopening saved reviews.
+
+For US label reviews select PLR or legacy and a section. The supplied excerpts have limited coverage. Swagger is at http://localhost:8000/docs.
 
 ## Dashboard metrics
 
@@ -30,7 +40,7 @@ Each stored review counts as one uploaded document, including repeat submissions
 
 The charts show all-time counts by document type or the last 7 or 30 days grouped by UTC upload date. The pending series reflects current decisions for that upload cohort. The dashboard and activity list show project-wide aggregate metrics and review identifiers. Filenames, full findings and reviewer notes are excluded. Reviewer access is required to reopen saved results outside the current browser session.
 
-The embedding model is downloaded on first use; network connectivity and model storage are required. Set optional `GEMINI_API_KEY` only for authorized, nonconfidential data. External provider calls can transfer user text to the provider.
+The embedding model is cached on first use. Set optional `GEMINI_API_KEY` only for authorized, nonconfidential data. External provider calls can transfer user text to the provider.
 
 ## Reviewing findings
 CSR uses the fixed ICH E3 source. Label review uses only the supplied US FDA excerpts. A text match indicates a candidate field, never adequate scientific content. Check the paired excerpts, especially for missing values, scanned pages, and sections that span lines. Format exclusions rely on explicit conflicting CFR references and do not establish applicability.

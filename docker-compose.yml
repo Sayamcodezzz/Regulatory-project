@@ -1,21 +1,25 @@
 services:
   db:
     image: pgvector/pgvector:pg16
+    entrypoint: ["/bin/sh", "/usr/local/bin/regulacheck-db.sh"]
     environment:
       POSTGRES_DB: regulacheck
       POSTGRES_USER: regulacheck
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - dbpassword:/run/regulacheck
+      - ./backend/database-start.sh:/usr/local/bin/regulacheck-db.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U regulacheck -d regulacheck"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U regulacheck -d regulacheck"]
       interval: 5s
       retries: 15
   backend:
     build: ./backend
     environment:
       POSTGRES_HOST: db
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD_FILE: /run/regulacheck/password
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.0-flash}
@@ -23,12 +27,19 @@ services:
       HF_HUB_DISABLE_XET: "1"
     volumes:
       - modelcache:/models
+      - dbpassword:/run/regulacheck:ro
       - ./backend/catalog:/app/catalog:ro
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10m
   frontend:
     build: ./frontend
     environment:
@@ -36,7 +47,9 @@ services:
     ports:
       - "127.0.0.1:5173:5173"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 volumes:
   pgdata:
+  dbpassword:
   modelcache:

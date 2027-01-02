@@ -1,5 +1,6 @@
 """Postgres/pgvector persistence. PostgreSQL with psycopg 3 is required."""
 import os
+from pathlib import Path
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -15,9 +16,12 @@ def database_url():
         if url.get_backend_name() != "postgresql":
             raise ValueError("DATABASE_URL must point to PostgreSQL with pgvector")
         return url.set(drivername="postgresql+psycopg")
+    password = os.getenv("POSTGRES_PASSWORD")
+    if not password and os.getenv("POSTGRES_PASSWORD_FILE"):
+        password = Path(os.environ["POSTGRES_PASSWORD_FILE"]).read_text().strip()
     return URL.create(
         "postgresql+psycopg", username=os.getenv("POSTGRES_USER", "regulacheck"),
-        password=os.getenv("POSTGRES_PASSWORD"), host=os.getenv("POSTGRES_HOST", "localhost"),
+        password=password, host=os.getenv("POSTGRES_HOST", "localhost"),
         port=int(os.getenv("POSTGRES_PORT", "5432")), database=os.getenv("POSTGRES_DB", "regulacheck"),
     )
 
@@ -96,3 +100,10 @@ class ReviewExport(Base):
     token_digest: Mapped[str] = mapped_column(String(64))
     warning: Mapped[str] = mapped_column(Text)
     scope: Mapped[str] = mapped_column(Text)
+
+
+class CatalogBuild(Base):
+    """Checksum of a locally built index, including the stored pgvector values."""
+    __tablename__ = "catalog_builds"
+    guideline_id: Mapped[str] = mapped_column(ForeignKey("guidelines.id", ondelete="CASCADE"), primary_key=True)
+    checksum: Mapped[str] = mapped_column(String(64))

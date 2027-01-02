@@ -56,7 +56,7 @@ function Upload({complete}) {
       </select></label><label>Selected section<input name="selected_section" placeholder="Warnings and Precautions" required pattern=".*\S.*"/></label></div>}
       {letter && <label>Letter type<select name="letter_subtype"><option value="COMPANY_COVER_LETTER">Company cover letter</option>
         <option value="FDA_APPROVAL_LETTER">FDA approval letter</option></select></label>}
-      {!available ? <p className="warning">{sources?"The fixed guideline index is unavailable. Check the private catalog installation.":"Checking guideline index…"}</p> :
+      {!available ? <p className="warning">{sources?"The fixed guideline index is unavailable. Check the backend startup logs.":"Checking guideline index…"}</p> :
       <p className="source"><BookOpenCheck size={18}/>{letter?"COVER WATER is a nonbinding layout example.":label?
         "Using the supplied FDA 21 CFR 201.56 excerpts for this section only.":"Using the supplied ICH E3 guideline for global CSR synopsis review."}</p>}
       <label className="drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!busy) choose(e.dataTransfer.files[0])}}>

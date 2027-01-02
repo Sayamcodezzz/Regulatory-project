@@ -89,7 +89,7 @@ def test_unavailable_catalog_never_activates_legacy_sources(db, monkeypatch, tmp
     import pytest
     path = tmp_path / "catalog.zip"
     monkeypatch.setattr(catalog, "ARCHIVE", path)
-    catalog.install(db)
+    catalog.install(db, online=False)
     assert not db.scalar(select(Guideline.id))
     path.write_bytes(b"not the pinned index")
     with pytest.raises(ValueError, match="Unexpected"):
