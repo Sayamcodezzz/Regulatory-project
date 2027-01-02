@@ -110,7 +110,10 @@ def selected_pages(pages, section, plr):
         if plr and n > i and re.match(r"\s*LOT\b", page, re.I) and re.search(
                 r"\bEXP\b.{0,120}\bGTIN\b", page[:240], re.I | re.S):
             break
-        stop = boundary.search(page, 1 if n == i else 0)
+        # Skip both lines of the opening heading when its number stands alone.
+        opening = boundary.match(page) if n == i else None
+        offset = opening.end() if opening else (1 if n == i else 0)
+        stop = boundary.search(page, offset)
         result.append((n+1, page[:stop.start()] if stop else page))
         if stop:
             break

@@ -38,7 +38,13 @@ def applicable(hit, code, patterns, label_format):
 _PLACEHOLDER = re.compile(r"(?:TBD|TODO|N/?A|pending|not provided|to be determined)[. ]*", re.I)
 _FRONT = re.compile(r"(?im)^[ \t]*(?:highlights of prescribing information|full prescribing information\s*:\s*contents)")
 _BODY = re.compile(r"(?im)^[ \t]*full prescribing information[ \t]*$")
-PLR_HEADING = re.compile(r"(?m)^[ \t]*\d{1,2}[.)]?(?:[ \t]+|[ \t]*\n[ \t]*)[A-Z][A-Z /,&-]{3,}[ \t]*$")
+# Some PDFs extract the section number at the top of the page, far
+# from its title. Accept detached capitals only at the body opening
+# or directly before a first numbered subsection.
+PLR_HEADING = re.compile(
+    r"(?m)^[ \t]*(?:\d{1,2}[.)]?(?:[ \t]+|[ \t]*\n[ \t]*)[A-Z][A-Z /,&-]{3,}[ \t]*$"
+    r"|[A-Z][A-Z /,&-]{3,}[ \t]*$(?=\s*\d{1,2}\.1\b))"
+)
 
 
 def without_outline(page):
@@ -71,8 +77,7 @@ def check_text(pages, patterns, *, label=False, plr=False):
         # need a section number; standalone excerpts may have no numbering.
         require_number = plr and any(_BODY.search(p) for p in pages) and any(PLR_HEADING.search(p) for p in pages)
         prefix = r"(?:\d+(?:\.\d+)*[.)]?[ \t]*(?:\n[ \t]*)?)"
-        if not require_number:
-            prefix += "?"
+        prefix += "?"
         heading = re.compile(r"(?im)^[ \t]*" + prefix + phrase +
                              r"[ \t]*(?::[ \t]*|(?=$))")
     else:
@@ -92,6 +97,11 @@ def check_text(pages, patterns, *, label=False, plr=False):
                 continue
             page = page[body.end():]
         for m in heading.finditer(page):
+            if label and require_number and not m.group().lstrip()[0].isdigit():
+                before = page[:m.start()].rstrip()
+                opens_body = _BODY.fullmatch(before.split("\n")[-1])
+                if not m.group().isupper() or not (opens_body or PLR_HEADING.match(page, m.start())):
+                    continue
             tail = page[m.end():m.end()+450]
             if label:
                 tail = PLR_HEADING.split(tail, maxsplit=1)[0]

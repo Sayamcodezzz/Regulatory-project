@@ -147,3 +147,19 @@ After a review, select **Download issue report (PDF)**. The report includes scie
 The review response includes a review-specific `report_token`. Keep it private. The UI holds it in memory and sends it in the `X-Report-Token` header to `GET /api/reviews/{review_id}/report.pdf`. This copy excludes reviewer notes. To include saved decisions, enter the administrator token or reopen the review with it. The authenticated request uses `X-Admin-Token`. The ID alone grants no access.
 
 The backend initializes the additional `review_exports` table on startup. Older reviews remain available through administrator access, with a notice if the original scope and warnings are unavailable. Generated PDFs are returned in memory. Handle downloaded reports as sensitive documents.
+
+### Original PDF checks in Docker Compose
+
+The main branch CI job brings up an empty Compose stack, checks four public PDFs against the original upload hashes, and submits them through the frontend proxy. It checks both CSR synopses, 17 individual sections of one PLR label, and COVER WATER as a nonbinding layout example. Test documents never enter the guideline index.
+
+To repeat on a disposable stack, run the following from the repository root. This creates 20 reviews and one test decision. Use a separate project name and free ports 5173 and 8000.
+
+```sh
+export ADMIN_API_TOKEN=$(openssl rand -hex 32)
+docker compose -p regulacheck-eval up --build --wait --wait-timeout 900
+python -m pip install pymupdf==1.26.6 'httpx>=0.27,<1'
+python backend/tests/compose_pdf_eval.py
+docker compose -p regulacheck-eval down
+```
+
+For offline report inputs, pass a directory containing csr-a.pdf, csr-b.pdf, label.pdf and letter.pdf as the script argument. The same SHA-256 checks apply. The benchmark tests first evidence pages, two expected section absences, two known scientific flags, exports and review state. These results do not measure clinical correctness or regulatory approval.

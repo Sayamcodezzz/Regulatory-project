@@ -26,7 +26,9 @@ FILES = {
 def load(name, folder):
     url, digest = FILES[name]
     raw = (folder / name).read_bytes() if folder else subprocess.check_output([
-        "curl", "-fsSL", "--retry", "3", "--max-time", "60", url])
+        "curl", "-fsSL", "--retry", "4", "--retry-all-errors", "--max-time", "60",
+        "--user-agent", "RegulaCheck/1.0 (+https://github.com/Sayamcodezzz/Regulatory-project)",
+        "--header", "Accept: application/pdf", url])
     if sha256(raw).hexdigest() != digest:
         raise ValueError(f"Unexpected SHA-256 for {name}")
     print("Verified", name, digest)
@@ -78,5 +80,5 @@ def exercise(client, folder):
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Assertions required")
-    with httpx.Client(base_url="http://127.0.0.1:5173", timeout=180) as client:
+    with httpx.Client(trust_env=False, base_url="http://127.0.0.1:5173", timeout=180) as client:
         exercise(client, Path(sys.argv[1]) if len(sys.argv) > 1 else None)

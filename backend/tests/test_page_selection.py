@@ -76,3 +76,16 @@ def test_split_next_heading_and_packaging_are_outside_selected_section():
     pages = ["17 PATIENT COUNSELING INFORMATION\nInstructions", "Continued.",
              "LOT XXX\nEXP YYYY-MM-DD\nSN XXXXXX\nGTIN 1234", "Carton"]
     assert selected_pages(pages, "Patient Counseling Information", True) == list(enumerate(pages[:2], 1))
+
+
+def test_detached_plr_numbers_require_structural_context():
+    from app.clinical import selected_pages
+    pages = ["1\nFULL PRESCRIBING INFORMATION\nINDICATIONS AND USAGE\nExample\n2 DOSAGE AND ADMINISTRATION\nDetails",
+             "8\nContinuation of preceding section.\nUSE IN SPECIFIC POPULATIONS\n8.1\nPregnancy\nDetails",
+             "ADVERSE REACTIONS\nTreatment group"]
+    assert selected_pages(pages, "Indications and Usage", True)[0][0] == 1
+    assert selected_pages(pages, "Use in Specific Populations", True)[0][0] == 2
+    assert "Pregnancy" not in selected_pages(pages, "Dosage and Administration", True)[-1][1]
+    assert selected_pages(pages, "Adverse Reactions", True) == []
+    split = ["6 \nADVERSE REACTIONS\n6.1 Clinical trials\nExample"]
+    assert selected_pages(split, "Adverse Reactions", True) == [(1, split[0])]
